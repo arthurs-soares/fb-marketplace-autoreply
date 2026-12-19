@@ -1,0 +1,142 @@
+import type {
+  AIReplyDecision,
+  CoachChatMessage,
+  GuardResult,
+  ModelInfo,
+  ProductItem,
+  ProviderId,
+  SelectorDiagnosticsResult,
+  SellerStyleProfile,
+  StyleScanStatus,
+  ThreadSnapshot,
+} from './types';
+
+export type ExtensionMessage =
+  // Content Script -> Background
+  | { type: 'CONTENT_HEARTBEAT'; payload: { url: string; isMarketplace: boolean } }
+  | { type: 'THREAD_CANDIDATE'; payload: { snapshot: ThreadSnapshot; force?: boolean } }
+  | {
+      type: 'STYLE_OBSERVE_SNAPSHOT';
+      payload: { snapshot: ThreadSnapshot; source: 'passive_chat' | 'inbox_scan' };
+    }
+  | { type: 'STYLE_SCAN_PROGRESS'; payload: Partial<StyleScanStatus> }
+  | {
+      type: 'CONTENT_LOG';
+      payload: {
+        level: 'info' | 'success' | 'warning' | 'error';
+        type: 'processing' | 'system' | 'error';
+        threadId?: string;
+        buyerName?: string;
+        listingTitle?: string;
+        summary: string;
+        detail?: string;
+      };
+    }
+  // Background -> Content Script
+  | { type: 'PING_CONTENT' }
+  | { type: 'TRIGGER_SCAN'; payload?: { immediate?: boolean } }
+  | {
+      type: 'VERIFY_BEFORE_SEND';
+      payload: {
+        threadId: string;
+        expectedLastBuyerHash?: string;
+      };
+    }
+  | {
+      type: 'SEND_REPLY_IN_TAB';
+      payload: {
+        threadId: string;
+        threadUrl: string;
+        text: string;
+        expectedLastBuyerHash?: string;
+        minDelayMs: number;
+        maxDelayMs: number;
+      };
+    }
+  | { type: 'RUN_SELECTOR_DIAGNOSTICS' }
+  | { type: 'RUN_INBOX_STYLE_SCAN'; payload: { maxThreads: number } }
+  | { type: 'CANCEL_INBOX_STYLE_SCAN' }
+  // UI -> Background
+  | { type: 'OPENROUTER_START_OAUTH' }
+  | { type: 'GEMINI_START_OAUTH'; payload: { clientId: string; projectId?: string } }
+  | { type: 'REFRESH_MODELS'; payload: { provider: ProviderId; force?: boolean } }
+  | { type: 'TEST_AI_CONNECTION'; payload: { provider: ProviderId } }
+  | { type: 'STUDY_PRODUCT_WITH_AI'; payload: { productId: string } }
+  | { type: 'STUDY_SELLER_STYLE'; payload?: { force?: boolean } }
+  | { type: 'START_INBOX_STYLE_SCAN'; payload?: { maxThreads?: number } }
+  | { type: 'STOP_INBOX_STYLE_SCAN' }
+  | {
+      type: 'RUN_PLAYGROUND';
+      payload: {
+        productId: string | null;
+        listingTitle: string;
+        listingPriceText?: string;
+        buyerMessage: string;
+        previousHistory?: Array<{ role: 'buyer' | 'seller'; text: string }>;
+        useStyleProfile?: boolean;
+      };
+    }
+  | {
+      type: 'SEND_REVIEW_ITEM';
+      payload: {
+        reviewId: string;
+        editedText: string;
+      };
+    }
+  | { type: 'DISMISS_REVIEW_ITEM'; payload: { reviewId: string } }
+  | { type: 'OPEN_OR_FOCUS_MARKETPLACE'; payload?: { url?: string } }
+  | { type: 'OPEN_SIDE_PANEL' }
+  | { type: 'RUN_DIAGNOSTICS_ACTIVE_TAB' }
+  | { type: 'FORCE_SCAN_ACTIVE_TAB' }
+  | { type: 'CLEAR_LOGS' }
+  | { type: 'RESET_THREAD_PAUSE'; payload: { threadId: string } }
+  | { type: 'SEND_COACH_CHAT_MESSAGE'; payload: { text: string } }
+  | { type: 'UNDO_COACH_CHANGES'; payload: { messageId: string } }
+  | { type: 'CLEAR_COACH_CHAT' }
+  | {
+      type: 'TEST_DISCORD_WEBHOOK';
+      payload?: { webhookUrl?: string; mentionUserId?: string };
+    };
+
+export type MessageResponse<T = unknown> =
+  | { ok: true; data: T }
+  | { ok: false; error: string };
+
+export interface PlaygroundResponseData {
+  matchedProductTitle: string | null;
+  decision: AIReplyDecision;
+  guard: GuardResult;
+  provider: ProviderId;
+  model: string;
+  latencyMs: number;
+}
+
+export interface ModelsResponseData {
+  models: ModelInfo[];
+  fromCache: boolean;
+}
+
+export interface DiagnosticsResponseData {
+  result: SelectorDiagnosticsResult;
+}
+
+export interface StudyProductResponseData {
+  product: ProductItem;
+  summary: string;
+  latencyMs: number;
+  model: string;
+  tokensUsed?: number;
+}
+
+export interface StudyStyleResponseData {
+  profile: SellerStyleProfile;
+  analyzedSamples: number;
+  latencyMs: number;
+  model: string;
+  tokensUsed?: number;
+}
+
+export interface CoachChatResponseData {
+  assistantMessage: CoachChatMessage;
+  appliedCount: number;
+}

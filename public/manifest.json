@@ -1,0 +1,54 @@
+{
+  "manifest_version": 3,
+  "name": "Marketplace AutoReply AI",
+  "version": "0.1.0",
+  "description": "Auto-reply inteligente com OpenRouter ou Google Gemini API para mensagens do Facebook Marketplace, com triagem para revisão humana.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": [
+    "storage",
+    "alarms",
+    "tabs",
+    "scripting",
+    "notifications",
+    "identity",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "https://www.facebook.com/*",
+    "https://openrouter.ai/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://discord.com/*",
+    "https://discordapp.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Marketplace AutoReply AI",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "options_page": "options.html",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.facebook.com/marketplace/inbox*",
+        "https://www.facebook.com/messages/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

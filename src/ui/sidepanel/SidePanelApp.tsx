@@ -1,0 +1,687 @@
+import {
+  BookmarkPlus,
+  Check,
+  ExternalLink,
+  MessageSquare,
+  Play,
+  Send,
+  Settings,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useState } from 'react';
+import { hasMeaningfulStyleProfile } from '../../core/ai/styleAnalyzer';
+import type { PlaygroundResponseData } from '../../shared/messages';
+import type { ProductItem, ReviewQueueItem } from '../../shared/types';
+import { AICoachChat } from '../components/AICoachChat';
+import { EmptyState, Field, Notice, Select, StatusDot, Toggle } from '../components/Primitives';
+import { sendRuntimeMessage, useExtensionState } from '../hooks/useExtensionState';
+
+type SideTab = 'review' | 'chat' | 'logs' | 'playground';
+type LogFilter = 'all' | 'replies' | 'escalated' | 'processing' | 'errors';
+
+const LOG_TYPE_LABELS: Record<string, string> = {
+  auto_replied: 'Auto',
+  manual_replied: 'Manual',
+  escalated: 'Revisão',
+  ignored: 'Ignorada',
+  processing: 'Processo',
+  system: 'Sistema',
+  error: 'Erro',
+};
+
+function formatTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+function logTone(level: string): 'success' | 'warning' | 'danger' | 'neutral' {
+  if (level === 'success') return 'success';
+  if (level === 'warning') return 'warning';
+  if (level === 'error') return 'danger';
+  return 'neutral';
+}
+
+export function SidePanelApp() {
+  const { state, mutate } = useExtensionState();
+  const [tab, setTab] = useState<SideTab>('review');
+  const [logFilter, setLogFilter] = useState<LogFilter>('all');
+  const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [chatPrefill, setChatPrefill] = useState<string | undefined>(undefined);
+
+  // Playground state
+  const [pgProductId, setPgProductId] = useState<string>('__unlisted__');
+  const [pgListingTitle, setPgListingTitle] = useState('iPhone 13 128GB Azul');
+  const [pgPriceText, setPgPriceText] = useState('R$ 2.300');
+  const [pgBuyerMessage, setPgBuyerMessage] = useState('Oi, ainda está disponível? Qual bairro?');
+  const [pgRunning, setPgRunning] = useState(false);
+  const [pgUseStyle, setPgUseStyle] = useState(true);
+  const [pgResult, setPgResult] = useState<PlaygroundResponseData | null>(null);
+  const [pgError, setPgError] = useState<string | null>(null);
+
+  const hasLearnedStyle = hasMeaningfulStyleProfile(state.styleLearning.profile);
+  const pendingItems = state.reviewQueue.filter((i) => i.status === 'pending');
+
+  const getDraftText = (item: ReviewQueueItem) =>
+    draftEdits[item.id] !== undefined ? draftEdits[item.id] : item.suggestedReply;
+
+  const handleSendReview = async (item: ReviewQueueItem) => {
+    const text = getDraftText(item).trim();
+    if (!text) return;
+    setBusyId(item.id);
+    setFeedback(null);
+    const resp = await sendRuntimeMessage({
+      type: 'SEND_REVIEW_ITEM',
+      payload: { reviewId: item.id, editedText: text },
+    });
+    setBusyId(null);
+    if (resp.ok) {
+      setFeedback({ type: 'ok', text: `Enviado para ${item.buyerName}.` });
+    } else {
+      setFeedback({ type: 'err', text: resp.error });
+    }
+  };
+
+  const handleDismiss = async (reviewId: string) => {
+    await sendRuntimeMessage({ type: 'DISMISS_REVIEW_ITEM', payload: { reviewId } });
+  };
+
+  const handleLearnFaqOrCreateProduct = async (item: ReviewQueueItem) => {
+    const answerText = getDraftText(item).trim();
+    if (!answerText) {
+      setFeedback({ type: 'err', text: 'Escreva a resposta antes de salvar no catálogo.' });
+      return;
+    }
+
+    await mutate((draft) => {
+      if (item.matchedProductId) {
+        const prod = draft.products.find((p) => p.id === item.matchedProductId);
+        if (prod) {
+          prod.faqs.push({
+            id: crypto.randomUUID(),
+            question: item.lastBuyerMessage.slice(0, 180),
+            answer: answerText,
+          });
+          prod.updatedAt = Date.now();
+          return;
+        }
+      }
+
+      const newProduct: ProductItem = {
+        id: crypto.randomUUID(),
+        title: item.listingTitle,
+        listingUrlOrId: item.listingId ?? '',
+        matchKeywords: item.listingTitle
+          .split(/\s+/)
+          .filter((w) => w.length >= 3)
+          .slice(0, 5),
+        status: 'available',
+        minPricePolicy: 'never_reveal_auto',
+        description: `Anúncio importado da fila de revisão (${item.listingPriceText ?? 'preço a definir'}).`,
+        pickupOverride: '',
+        deliveryOverride: '',
+        faqs: [
+          {
+            id: crypto.randomUUID(),
+            question: item.lastBuyerMessage.slice(0, 180),
+            answer: answerText,
+          },
+        ],
+        updatedAt: Date.now(),
+      };
+      draft.products.unshift(newProduct);
+    });
+
+    setFeedback({
+      type: 'ok',
+      text: item.matchedProductId
+        ? 'Salvo no FAQ do produto.'
+        : `"${item.listingTitle}" adicionado ao catálogo.`,
+    });
+  };
+
+  const handleRunPlayground = async () => {
+    if (!pgBuyerMessage.trim()) return;
+    setPgRunning(true);
+    setPgError(null);
+    setPgResult(null);
+
+    const selectedProd =
+      pgProductId === '__unlisted__'
+        ? null
+        : state.products.find((p) => p.id === pgProductId) ?? null;
+
+    const resp = await sendRuntimeMessage<PlaygroundResponseData>({
+      type: 'RUN_PLAYGROUND',
+      payload: {
+        productId: selectedProd ? selectedProd.id : null,
+        listingTitle: selectedProd ? selectedProd.title : pgListingTitle,
+        listingPriceText: selectedProd?.listedPrice
+          ? `R$ ${selectedProd.listedPrice}`
+          : pgPriceText,
+        buyerMessage: pgBuyerMessage,
+        useStyleProfile: hasLearnedStyle ? pgUseStyle : false,
+      },
+    });
+
+    setPgRunning(false);
+    if (resp.ok) {
+      setPgResult(resp.data);
+    } else {
+      setPgError(resp.error);
+    }
+  };
+
+  const visibleLogs = state.activityLogs.filter((log) => {
+    if (logFilter === 'all') return true;
+    if (logFilter === 'replies') {
+      return log.type === 'auto_replied' || log.type === 'manual_replied';
+    }
+    if (logFilter === 'escalated') return log.type === 'escalated';
+    if (logFilter === 'processing') {
+      return log.type === 'processing' || log.type === 'system' || log.type === 'ignored';
+    }
+    return log.type === 'error' || log.level === 'error';
+  });
+
+  return (
+    <div
+      className={`flex flex-col bg-[#0b0b0d] text-zinc-100 ${
+        tab === 'chat' ? 'h-screen overflow-hidden' : 'min-h-screen'
+      }`}
+    >
+      {/* Sticky Minimal Header */}
+      <header className="sticky top-0 z-10 border-b border-white/[0.08] bg-[#0b0b0d]/95 backdrop-blur">
+        <div className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <StatusDot
+              tone={state.rules.enabled ? 'success' : 'neutral'}
+              pulse={state.rules.enabled && state.watchdog.contentScriptAlive}
+            />
+            <span className="truncate text-[13px] font-semibold tracking-tight text-zinc-100">
+              AutoReply
+            </span>
+            <span className="text-[11px] text-zinc-500">
+              {state.rules.enabled
+                ? state.rules.mode === 'draft_only'
+                  ? '· Rascunho'
+                  : '· Automático'
+                : '· Pausado'}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => chrome.runtime.openOptionsPage()}
+            title="Configurações"
+            className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Underline Tabs */}
+        <nav className="flex items-center gap-4 px-4">
+          {(
+            [
+              { id: 'review', label: 'Revisão', badge: pendingItems.length },
+              { id: 'chat', label: 'Chat' },
+              { id: 'logs', label: 'Logs' },
+              { id: 'playground', label: 'Testar' },
+            ] as Array<{ id: SideTab; label: string; badge?: number }>
+          ).map((item) => {
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`relative inline-flex items-center gap-1.5 py-2.5 text-xs font-medium transition ${
+                  active ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                <span>{item.label}</span>
+                {item.badge !== undefined && item.badge > 0 && (
+                  <span className="rounded-full bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-300 tabular-nums">
+                    {item.badge}
+                  </span>
+                )}
+                {active && (
+                  <span className="absolute right-0 bottom-0 left-0 h-[1.5px] rounded-full bg-zinc-100" />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      {feedback && (
+        <div className="px-4 pt-3">
+          <Notice
+            tone={feedback.type === 'ok' ? 'success' : 'error'}
+            onDismiss={() => setFeedback(null)}
+          >
+            {feedback.text}
+          </Notice>
+        </div>
+      )}
+
+      {/* TAB 1: REVIEW QUEUE */}
+      {tab === 'review' && (
+        <main className="flex-1 p-4 space-y-3">
+          {pendingItems.length === 0 ? (
+            <EmptyState
+              icon={<Check className="h-6 w-6 stroke-[1.5]" />}
+              title="Tudo em dia"
+              description="Mensagens que precisarem de atenção aparecerão aqui com rascunho pronto para envio."
+            />
+          ) : (
+            pendingItems.map((item) => (
+              <article
+                key={item.id}
+                className="space-y-3 rounded-xl border border-white/[0.08] bg-[#121215] p-3.5"
+              >
+                {/* Header */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-[13px] font-semibold text-zinc-100">
+                        {item.buyerName}
+                      </span>
+                      <span className="shrink-0 text-[11px] text-zinc-500 tabular-nums">
+                        {Math.round(item.confidence * 100)}%
+                      </span>
+                      {!item.matchedProductId && (
+                        <span className="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-zinc-400">
+                          Sem cadastro
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 truncate text-[11px] text-zinc-500">
+                      {item.listingTitle}
+                    </div>
+                  </div>
+                  <span className="shrink-0 font-mono text-[10px] text-zinc-600 tabular-nums">
+                    {formatTime(item.createdAt)}
+                  </span>
+                </div>
+
+                {/* Buyer message */}
+                <blockquote className="border-l-2 border-white/[0.14] pl-3 text-xs leading-relaxed text-zinc-200 whitespace-pre-wrap">
+                  {item.lastBuyerMessage}
+                </blockquote>
+
+                {/* Reason */}
+                <p className="text-[11px] leading-relaxed text-amber-300/85">
+                  {item.reason}
+                  {item.missingInfo.length > 0 && (
+                    <span className="text-zinc-500"> · Falta: {item.missingInfo.join(', ')}</span>
+                  )}
+                </p>
+
+                {/* Editable reply */}
+                <div className="space-y-1">
+                  <textarea
+                    rows={3}
+                    value={getDraftText(item)}
+                    onChange={(e) =>
+                      setDraftEdits((prev) => ({ ...prev, [item.id]: e.target.value }))
+                    }
+                    placeholder="Escreva ou ajuste a resposta..."
+                    className="w-full resize-y px-3 py-2 text-xs leading-relaxed"
+                  />
+                  {state.styleLearning.splitMessagesMode !== 'never' &&
+                    getDraftText(item)
+                      .split(/\n\s*\n+/)
+                      .map((p) => p.trim())
+                      .filter(Boolean).length > 1 && (
+                      <p className="text-[10px] text-zinc-500">
+                        Será enviado em{' '}
+                        {Math.min(
+                          3,
+                          getDraftText(item)
+                            .split(/\n\s*\n+/)
+                            .map((p) => p.trim())
+                            .filter(Boolean).length
+                        )}{' '}
+                        mensagens separadas (linha em branco divide bolhas).
+                      </p>
+                    )}
+                </div>
+
+                {/* Actions */}
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={busyId === item.id || !getDraftText(item).trim()}
+                    onClick={() => void handleSendReview(item)}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-[#0b0b0d] transition hover:bg-white disabled:opacity-40"
+                  >
+                    <Send className="h-3 w-3" />
+                    {busyId === item.id ? 'Enviando...' : 'Enviar'}
+                  </button>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      title="Abrir no Facebook"
+                      onClick={() =>
+                        sendRuntimeMessage({
+                          type: 'OPEN_OR_FOCUS_MARKETPLACE',
+                          payload: { url: item.threadUrl },
+                        })
+                      }
+                      className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      title={
+                        item.matchedProductId
+                          ? 'Salvar resposta no FAQ do produto'
+                          : 'Cadastrar anúncio com este FAQ'
+                      }
+                      onClick={() => void handleLearnFaqOrCreateProduct(item)}
+                      className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200"
+                    >
+                      <BookmarkPlus className="h-3.5 w-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      title="Ajustar padrão no Chat IA"
+                      onClick={() => {
+                        setChatPrefill(
+                          `Sobre a conversa com ${item.buyerName} (${item.listingTitle}) — a IA sugeriu "${getDraftText(item).slice(0, 140)}": `
+                        );
+                        setTab('chat');
+                      }}
+                      className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      title="Descartar"
+                      onClick={() => void handleDismiss(item.id)}
+                      className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-rose-500/10 hover:text-rose-300"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))
+          )}
+        </main>
+      )}
+
+      {/* TAB 2: AI COACH CHAT */}
+      {tab === 'chat' && (
+        <AICoachChat
+          state={state}
+          variant="sidepanel"
+          prefillText={chatPrefill}
+          onConsumePrefill={() => setChatPrefill(undefined)}
+        />
+      )}
+
+      {/* TAB 3: ACTIVITY LOGS */}
+      {tab === 'logs' && (
+        <main className="flex-1 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-zinc-500 tabular-nums">
+              {visibleLogs.length} {visibleLogs.length === 1 ? 'evento' : 'eventos'}
+            </span>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  const resp = await sendRuntimeMessage({ type: 'FORCE_SCAN_ACTIVE_TAB' });
+                  if (!resp.ok) setFeedback({ type: 'err', text: resp.error });
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-[#0b0b0d] transition hover:bg-white"
+              >
+                <Play className="h-2.5 w-2.5 fill-current" />
+                Processar
+              </button>
+              {state.activityLogs.length > 0 && (
+                <button
+                  type="button"
+                  title="Limpar logs"
+                  onClick={() => sendRuntimeMessage({ type: 'CLEAR_LOGS' })}
+                  className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-rose-300"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1">
+            {(
+              [
+                ['all', 'Todos'],
+                ['replies', 'Enviadas'],
+                ['escalated', 'Revisão'],
+                ['processing', 'Processo'],
+                ['errors', 'Erros'],
+              ] as Array<[LogFilter, string]>
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setLogFilter(key)}
+                className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                  logFilter === key
+                    ? 'bg-white/[0.11] text-zinc-100'
+                    : 'text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-300'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {visibleLogs.length === 0 ? (
+            <EmptyState
+              icon={<span className="font-mono text-lg">—</span>}
+              title="Sem registros"
+              description="Nenhuma atividade corresponde ao filtro selecionado."
+            />
+          ) : (
+            <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#121215]">
+              {visibleLogs.map((log) => (
+                <div key={log.id} className="space-y-1 px-3.5 py-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <span className="pt-1.5">
+                        <StatusDot tone={logTone(log.level)} />
+                      </span>
+                      <span className="text-xs font-medium leading-snug text-zinc-200">
+                        {log.summary}
+                      </span>
+                    </div>
+                    <span className="shrink-0 pt-0.5 font-mono text-[10px] text-zinc-600 tabular-nums">
+                      {formatTime(log.timestamp)}
+                    </span>
+                  </div>
+
+                  <div className="pl-4 space-y-0.5">
+                    {(log.buyerName || log.listingTitle) && (
+                      <div className="truncate text-[11px] text-zinc-500">
+                        {[log.buyerName, log.listingTitle].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
+                    {log.detail && (
+                      <p className="whitespace-pre-wrap text-[11px] leading-relaxed text-zinc-400">
+                        {log.detail}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-zinc-600 tabular-nums">
+                      <span>{LOG_TYPE_LABELS[log.type] ?? log.type}</span>
+                      {log.model && <span>· {log.model}</span>}
+                      {log.latencyMs ? <span>· {log.latencyMs}ms</span> : null}
+                      {log.tokensUsed ? <span>· {log.tokensUsed} tok</span> : null}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </main>
+      )}
+
+      {/* TAB 3: PLAYGROUND */}
+      {tab === 'playground' && (
+        <main className="flex-1 p-4 space-y-4">
+          <p className="text-xs text-zinc-500">
+            Simule uma mensagem usando seu perfil e catálogo sem interagir com o Facebook.
+          </p>
+
+          <div className="space-y-3">
+            <Field label="Produto">
+              <Select
+                value={pgProductId}
+                onChange={(next) => setPgProductId(next)}
+                options={[
+                  { value: '__unlisted__', label: 'Não cadastrado (Perfil Global)' },
+                  ...state.products.map((p) => ({ value: p.id, label: p.title })),
+                ]}
+              />
+            </Field>
+
+            {pgProductId === '__unlisted__' && (
+              <div className="grid grid-cols-3 gap-2">
+                <Field label="Título do anúncio" className="col-span-2">
+                  <input
+                    type="text"
+                    value={pgListingTitle}
+                    onChange={(e) => setPgListingTitle(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs"
+                  />
+                </Field>
+                <Field label="Preço">
+                  <input
+                    type="text"
+                    value={pgPriceText}
+                    onChange={(e) => setPgPriceText(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs"
+                  />
+                </Field>
+              </div>
+            )}
+
+            <Field label="Mensagem do comprador">
+              <textarea
+                rows={3}
+                value={pgBuyerMessage}
+                onChange={(e) => setPgBuyerMessage(e.target.value)}
+                placeholder="Oi, ainda está disponível?"
+                className="w-full px-3 py-2 text-xs leading-relaxed"
+              />
+            </Field>
+
+            {hasLearnedStyle && (
+              <div className="rounded-lg border border-white/[0.06] bg-[#121215] px-3 py-2">
+                <Toggle
+                  size="sm"
+                  checked={pgUseStyle}
+                  onChange={setPgUseStyle}
+                  label="Usar meu estilo aprendido"
+                  description="Desmarque para comparar com o estilo padrão."
+                />
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={pgRunning || !pgBuyerMessage.trim()}
+              onClick={() => void handleRunPlayground()}
+              className="w-full rounded-lg bg-zinc-100 py-2 text-xs font-medium text-[#0b0b0d] transition hover:bg-white disabled:opacity-40"
+            >
+              {pgRunning ? 'Simulando...' : 'Simular resposta'}
+            </button>
+          </div>
+
+          {pgError && <Notice tone="error">{pgError}</Notice>}
+
+          {pgResult && (
+            <div className="space-y-3 rounded-xl border border-white/[0.08] bg-[#121215] p-3.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <StatusDot
+                    tone={
+                      pgResult.guard.finalAction === 'reply'
+                        ? 'success'
+                        : pgResult.guard.finalAction === 'escalate'
+                          ? 'warning'
+                          : 'neutral'
+                    }
+                  />
+                  <span className="font-medium text-zinc-100">
+                    {pgResult.guard.finalAction === 'reply'
+                      ? 'Responderia automaticamente'
+                      : pgResult.guard.finalAction === 'escalate'
+                        ? 'Encaminharia para revisão'
+                        : 'Ignoraria'}
+                  </span>
+                </div>
+                <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                  {pgResult.latencyMs}ms · {Math.round(pgResult.decision.confidence * 100)}%
+                </span>
+              </div>
+
+              <div className="text-[11px] text-zinc-500">
+                {pgResult.decision.intent} ·{' '}
+                {pgResult.matchedProductTitle ?? 'Sem cadastro (Perfil Global)'}
+              </div>
+
+              <p className="text-[11px] leading-relaxed text-zinc-400">
+                {pgResult.guard.reason}
+                {pgResult.guard.guardCode && (
+                  <span className="ml-1.5 font-mono text-[10px] text-zinc-500">
+                    [{pgResult.guard.guardCode}]
+                  </span>
+                )}
+              </p>
+
+              {pgResult.guard.replyMessages.length > 1 ? (
+                <div className="space-y-2">
+                  <div className="text-[10px] font-medium text-emerald-300/80">
+                    {pgResult.guard.replyMessages.length} mensagens separadas em sequência
+                  </div>
+                  <div className="space-y-1.5">
+                    {pgResult.guard.replyMessages.map((msg, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-lg border border-emerald-400/20 bg-emerald-500/[0.06] px-3 py-2 text-xs leading-relaxed text-zinc-100 whitespace-pre-wrap"
+                      >
+                        {msg}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                pgResult.guard.replyText && (
+                  <blockquote className="border-l-2 border-emerald-400/70 pl-3 text-xs leading-relaxed text-zinc-100 whitespace-pre-wrap">
+                    {pgResult.guard.replyText}
+                  </blockquote>
+                )
+              )}
+            </div>
+          )}
+        </main>
+      )}
+    </div>
+  );
+}
