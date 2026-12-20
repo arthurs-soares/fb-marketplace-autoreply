@@ -1,6 +1,7 @@
 import { Check, RefreshCw, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ModelInfo, ProviderId } from '../../shared/types';
+import { Badge, CardHeader, FilterChip } from './Primitives';
 
 interface ModelSelectorProps {
   provider: ProviderId;
@@ -33,58 +34,49 @@ export function ModelSelector({
 
   return (
     <div className="fb-card space-y-3 p-4">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h3 className="text-[15px] font-bold text-fb-primary">Modelo de IA</h3>
-          <p className="text-[12px] text-fb-secondary-text">
-            Selecione na lista ou digite o ID diretamente.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={refreshing}
-          className="fb-btn-secondary px-3 py-1.5 text-[12px]"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-          {refreshing ? 'Atualizando' : 'Atualizar'}
-        </button>
-      </div>
+      <CardHeader
+        title="Modelo de IA"
+        actions={
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={refreshing}
+            className="fb-btn-secondary px-3 py-1.5 text-[12px]"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? 'Atualizando' : 'Atualizar'}
+          </button>
+        }
+      />
 
       <input
         type="text"
+        aria-label="ID do modelo de IA"
         value={selectedModel}
         onChange={(e) => onSelect(e.target.value)}
         placeholder={
           provider === 'openrouter' ? 'google/gemini-2.5-flash' : 'gemini-2.5-flash'
         }
-        className="w-full px-3 py-2 font-mono text-[12.5px]"
+        className="w-full px-3 py-2 font-mono text-[13px]"
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[180px]">
+        <div className="relative min-w-[180px] flex-1">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-fb-secondary-text" />
           <input
             type="text"
+            aria-label="Pesquisar modelo"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Pesquisar modelo..."
-            className="w-full !rounded-full py-2 pl-9 pr-3.5 text-[13px]"
+            className="w-full rounded-full py-2 pl-9 pr-3.5 text-[13px]"
           />
         </div>
 
         {provider === 'openrouter' && (
-          <button
-            type="button"
-            onClick={() => setOnlyFree((v) => !v)}
-            className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${
-              onlyFree
-                ? 'bg-fb-active text-fb-blue-text'
-                : 'bg-fb-secondary text-fb-primary hover:bg-fb-secondary-hover'
-            }`}
-          >
+          <FilterChip size="md" active={onlyFree} onClick={() => setOnlyFree((v) => !v)}>
             Grátis (:free)
-          </button>
+          </FilterChip>
         )}
       </div>
 
@@ -120,11 +112,7 @@ export function ModelSelector({
                       >
                         {model.name}
                       </span>
-                      {model.isFree && (
-                        <span className="rounded-full bg-fb-green-soft px-2 py-0.5 text-[10px] font-semibold text-fb-green-text">
-                          grátis
-                        </span>
-                      )}
+                      {model.isFree && <Badge tone="green">grátis</Badge>}
                     </div>
                     <div className="truncate font-mono text-[11px] text-fb-secondary-text">
                       {model.id}
@@ -143,6 +131,11 @@ export function ModelSelector({
           })
         )}
       </div>
+      {filtered.length > 120 && (
+        <p className="text-[12px] text-fb-secondary-text tabular-nums">
+          Mostrando 120 de {filtered.length} modelos. Refine a busca para encontrar outros.
+        </p>
+      )}
     </div>
   );
 }

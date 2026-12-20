@@ -15,7 +15,7 @@ import type {
   ExtensionStorageState,
 } from '../../shared/types';
 import { sendRuntimeMessage } from '../hooks/useExtensionState';
-import { Notice } from './Primitives';
+import { Badge, type BadgeTone, Notice } from './Primitives';
 
 interface AICoachChatProps {
   state: ExtensionStorageState;
@@ -25,11 +25,11 @@ interface AICoachChatProps {
   onOpenProviderSettings?: () => void;
 }
 
-const DOMAIN_BADGE: Record<CoachDomain, { label: string; cls: string }> = {
-  style: { label: 'Estilo', cls: 'bg-fb-purple-soft text-fb-purple-text' },
-  profile: { label: 'Perfil', cls: 'bg-fb-active text-fb-blue-text' },
-  rules: { label: 'Automação', cls: 'bg-fb-amber-soft text-fb-amber-text' },
-  product: { label: 'Produto', cls: 'bg-fb-green-soft text-fb-green-text' },
+const DOMAIN_BADGE: Record<CoachDomain, { label: string; tone: BadgeTone }> = {
+  style: { label: 'Estilo', tone: 'purple' },
+  profile: { label: 'Perfil', tone: 'blue' },
+  rules: { label: 'Automação', tone: 'amber' },
+  product: { label: 'Produto', tone: 'green' },
 };
 
 const QUICK_PROMPTS = [
@@ -147,7 +147,7 @@ export function AICoachChat({
       className={
         isCompact
           ? 'flex min-h-0 flex-1 flex-col bg-fb-surface'
-          : 'fb-card flex h-[calc(100vh-12.5rem)] min-h-[500px] flex-col overflow-hidden'
+          : 'fb-card flex h-[min(680px,calc(100vh-13.5rem))] min-h-[420px] flex-col overflow-hidden'
       }
     >
       {/* Cabeçalho estilo Messenger */}
@@ -176,6 +176,7 @@ export function AICoachChat({
             type="button"
             disabled={sending}
             onClick={() => void handleClearChat()}
+            aria-label={confirmClear ? 'Confirmar limpeza do histórico do chat' : 'Limpar histórico do chat'}
             title="Limpa apenas o histórico do chat (mantém todos os ajustes já aplicados)"
             className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold transition disabled:opacity-40 ${
               confirmClear
@@ -218,8 +219,7 @@ export function AICoachChat({
               Converse e ajuste sua IA na hora
             </h3>
             <p className="mt-1 max-w-sm text-[13px] leading-relaxed text-fb-secondary-text">
-              Percebeu algum padrão nas respostas? Peça aqui para mudar jeito de falar, palavras a
-              evitar, envio em bolhas, regras ou FAQs de produtos.
+              Peça ajustes de estilo, regras ou FAQs.
             </p>
 
             <div className="mt-4 flex w-full max-w-md flex-col gap-2 text-left">
@@ -229,7 +229,7 @@ export function AICoachChat({
                   type="button"
                   disabled={!aiReady || sending}
                   onClick={() => void handleSend(sample)}
-                  className="flex items-center gap-2 rounded-2xl bg-fb-active px-3.5 py-2 text-left text-[12.5px] font-medium leading-snug text-fb-blue-text transition hover:bg-fb-active-hover disabled:opacity-40"
+                  className="flex items-center gap-2 rounded-2xl bg-fb-active px-3.5 py-2 text-left text-[12px] font-medium leading-snug text-fb-blue-text transition hover:bg-fb-active-hover disabled:opacity-40"
                 >
                   <Sparkles className="h-3.5 w-3.5 shrink-0 text-fb-blue" />
                   <span>{sample}</span>
@@ -322,11 +322,9 @@ export function AICoachChat({
                                 key={c.id}
                                 className="flex items-start gap-2 text-[12px] leading-snug"
                               >
-                                <span
-                                  className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}
-                                >
+                                <Badge tone={badge.tone} className="mt-0.5">
                                   {badge.label}
-                                </span>
+                                </Badge>
                                 <div className="min-w-0">
                                   <span className="font-semibold text-fb-primary">{c.label}: </span>
                                   <span className="text-fb-secondary-text">{c.summary}</span>
@@ -346,7 +344,7 @@ export function AICoachChat({
 
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-1 text-[11px] text-fb-secondary-text tabular-nums">
                       <span>{formatTime(msg.createdAt)}</span>
-                      {msg.model && <span className="font-mono text-[10px]">· {msg.model}</span>}
+                      {msg.model && <span className="font-mono text-[11px]">· {msg.model}</span>}
                       {msg.latencyMs ? <span>· {msg.latencyMs}ms</span> : null}
                       {msg.tokensUsed ? <span>· {msg.tokensUsed} tok</span> : null}
                     </div>
@@ -405,10 +403,10 @@ export function AICoachChat({
             }}
             placeholder={
               aiReady
-                ? 'Aa · Peça um ajuste para a IA...'
+                ? 'Peça um ajuste para a IA...'
                 : 'Conecte uma IA em IA & Modelos para começar...'
             }
-            className="min-h-[38px] max-h-28 flex-1 resize-none !rounded-[20px] px-3.5 py-2 text-[13px] leading-snug disabled:opacity-50"
+            className="min-h-[38px] max-h-28 flex-1 resize-none rounded-[20px] px-3.5 py-2 text-[13px] leading-snug disabled:opacity-50"
           />
           <button
             type="button"

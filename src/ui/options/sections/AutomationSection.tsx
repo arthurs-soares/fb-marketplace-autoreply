@@ -1,7 +1,7 @@
 import { BellRing, Eye, EyeOff } from 'lucide-react';
 import { useState } from 'react';
-import { getDiscordWebhookOriginPattern } from '../../../background/messageSecurity';
 import {
+  getDiscordWebhookOriginPattern,
   isValidDiscordWebhookUrl,
   normalizeDiscordUserId,
 } from '../../../core/notifications/discordWebhook';
@@ -10,7 +10,15 @@ import type {
   DiscordWebhookConfig,
   ExtensionStorageState,
 } from '../../../shared/types';
-import { Field, Notice, SegmentedControl, Toggle } from '../../components/Primitives';
+import {
+  Badge,
+  CardHeader,
+  Field,
+  Notice,
+  SectionHeader,
+  SegmentedControl,
+  Toggle,
+} from '../../components/Primitives';
 import { sendRuntimeMessage } from '../../hooks/useExtensionState';
 
 interface AutomationSectionProps {
@@ -108,12 +116,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
 
   return (
     <section className="space-y-5">
-      <header className="space-y-1">
-        <h2 className="text-[20px] font-bold tracking-tight text-fb-primary">Automação</h2>
-        <p className="text-[13px] text-fb-secondary-text">
-          Modo de resposta, velocidade e proteções de segurança.
-        </p>
-      </header>
+      <SectionHeader title="Automação" />
 
       {/* Modo & Confiança */}
       <div className="fb-card space-y-5 p-5">
@@ -127,6 +130,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
             }
           >
             <SegmentedControl
+              ariaLabel="Modo de operação"
               value={r.mode}
               onChange={(mode) => setRule('mode', mode)}
               options={[
@@ -139,141 +143,158 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
           <Field
             label="Confiança mínima"
             hint="Abaixo desse valor, encaminha para revisão."
-            action={
-              <span className="rounded-full bg-fb-active px-2 py-0.5 font-mono text-[12px] font-semibold text-fb-blue-text tabular-nums">
-                {Math.round(r.confidenceThreshold * 100)}%
-              </span>
-            }
+            disabled={r.mode === 'draft_only'}
+            action={<Badge tone="blue" mono>{Math.round(r.confidenceThreshold * 100)}%</Badge>}
           >
-            <div className="pt-2.5">
-              <input
-                type="range"
-                min={0.5}
-                max={0.95}
-                step={0.01}
-                value={r.confidenceThreshold}
-                onChange={(e) => setRule('confidenceThreshold', Number(e.target.value))}
-                className="minimal-range"
-              />
-            </div>
+            {(id) => (
+              <div className="pt-2.5">
+                <input
+                  id={id}
+                  type="range"
+                  disabled={r.mode === 'draft_only'}
+                  min={0.5}
+                  max={0.95}
+                  step={0.01}
+                  value={r.confidenceThreshold}
+                  onChange={(e) => setRule('confidenceThreshold', Number(e.target.value))}
+                  className="minimal-range"
+                />
+              </div>
+            )}
           </Field>
         </div>
 
         {/* Temporização */}
         <div className="space-y-4 border-t border-fb-divider-subtle pt-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-[15px] font-bold text-fb-primary">Temporização</h3>
-              <p className="text-[12.5px] text-fb-secondary-text">
-                Controle agrupamento de mensagens e ritmo de envio.
-              </p>
-            </div>
-            <div className="w-48">
-              <SegmentedControl
-                size="sm"
-                value={isFastPreset ? 'fast' : 'safe'}
-                onChange={(preset) => {
-                  if (preset === 'fast') {
-                    void mutate((draft) => {
-                      draft.rules.debounceSeconds = 4;
-                      draft.rules.minTypingDelayMs = 600;
-                      draft.rules.maxTypingDelayMs = 1400;
-                      draft.rules.globalCooldownSeconds = 5;
-                    });
-                  } else {
-                    void mutate((draft) => {
-                      draft.rules.debounceSeconds = 15;
-                      draft.rules.minTypingDelayMs = 2500;
-                      draft.rules.maxTypingDelayMs = 5500;
-                      draft.rules.globalCooldownSeconds = 20;
-                    });
-                  }
-                }}
-                options={[
-                  { value: 'fast', label: 'Fluida' },
-                  { value: 'safe', label: 'Cautelosa' },
-                ]}
-              />
-            </div>
-          </div>
+          <CardHeader
+            title="Temporização"
+            actions={
+              <div className="w-48">
+                <SegmentedControl
+                  ariaLabel="Ritmo de envio"
+                  size="sm"
+                  value={isFastPreset ? 'fast' : 'safe'}
+                  onChange={(preset) => {
+                    if (preset === 'fast') {
+                      void mutate((draft) => {
+                        draft.rules.debounceSeconds = 4;
+                        draft.rules.minTypingDelayMs = 600;
+                        draft.rules.maxTypingDelayMs = 1400;
+                        draft.rules.globalCooldownSeconds = 5;
+                      });
+                    } else {
+                      void mutate((draft) => {
+                        draft.rules.debounceSeconds = 15;
+                        draft.rules.minTypingDelayMs = 2500;
+                        draft.rules.maxTypingDelayMs = 5500;
+                        draft.rules.globalCooldownSeconds = 20;
+                      });
+                    }
+                  }}
+                  options={[
+                    { value: 'fast', label: 'Fluida' },
+                    { value: 'safe', label: 'Cautelosa' },
+                  ]}
+                />
+              </div>
+            }
+          />
 
           <div className="grid gap-3.5 sm:grid-cols-3">
             <Field label="Debounce (s)">
-              <input
-                type="number"
-                min={1}
-                max={90}
-                value={r.debounceSeconds}
-                onChange={(e) => setRule('debounceSeconds', Math.max(1, Number(e.target.value)))}
-                className="w-full px-3 py-2 text-[13px] tabular-nums"
-              />
+              {(id) => (
+                <input
+                  id={id}
+                  type="number"
+                  min={1}
+                  max={90}
+                  value={r.debounceSeconds}
+                  onChange={(e) => setRule('debounceSeconds', Math.max(1, Number(e.target.value)))}
+                  className="w-full px-3 py-2 text-[13px] tabular-nums"
+                />
+              )}
             </Field>
 
             <Field label="Cooldown global (s)">
-              <input
-                type="number"
-                min={2}
-                max={300}
-                value={r.globalCooldownSeconds}
-                onChange={(e) =>
-                  setRule('globalCooldownSeconds', Math.max(2, Number(e.target.value)))
-                }
-                className="w-full px-3 py-2 text-[13px] tabular-nums"
-              />
+              {(id) => (
+                <input
+                  id={id}
+                  type="number"
+                  min={2}
+                  max={300}
+                  value={r.globalCooldownSeconds}
+                  onChange={(e) =>
+                    setRule('globalCooldownSeconds', Math.max(2, Number(e.target.value)))
+                  }
+                  className="w-full px-3 py-2 text-[13px] tabular-nums"
+                />
+              )}
             </Field>
 
             <Field label="Máx. por conversa">
-              <input
-                type="number"
-                min={1}
-                max={15}
-                value={r.maxAutoRepliesPerThread}
-                onChange={(e) =>
-                  setRule('maxAutoRepliesPerThread', Math.max(1, Number(e.target.value)))
-                }
-                className="w-full px-3 py-2 text-[13px] tabular-nums"
-              />
+              {(id) => (
+                <input
+                  id={id}
+                  type="number"
+                  min={1}
+                  max={15}
+                  value={r.maxAutoRepliesPerThread}
+                  onChange={(e) =>
+                    setRule('maxAutoRepliesPerThread', Math.max(1, Number(e.target.value)))
+                  }
+                  className="w-full px-3 py-2 text-[13px] tabular-nums"
+                />
+              )}
             </Field>
 
             <Field label="Delay mín. (ms)">
-              <input
-                type="number"
-                min={200}
-                max={15000}
-                step={100}
-                value={r.minTypingDelayMs}
-                onChange={(e) =>
-                  setRule('minTypingDelayMs', Math.max(200, Number(e.target.value)))
-                }
-                className="w-full px-3 py-2 text-[13px] tabular-nums"
-              />
+              {(id) => (
+                <input
+                  id={id}
+                  type="number"
+                  min={200}
+                  max={15000}
+                  step={100}
+                  value={r.minTypingDelayMs}
+                  onChange={(e) =>
+                    setRule('minTypingDelayMs', Math.max(200, Number(e.target.value)))
+                  }
+                  className="w-full px-3 py-2 text-[13px] tabular-nums"
+                />
+              )}
             </Field>
 
             <Field label="Delay máx. (ms)">
-              <input
-                type="number"
-                min={1000}
-                max={20000}
-                step={250}
-                value={r.maxTypingDelayMs}
-                onChange={(e) =>
-                  setRule('maxTypingDelayMs', Math.max(r.minTypingDelayMs, Number(e.target.value)))
-                }
-                className="w-full px-3 py-2 text-[13px] tabular-nums"
-              />
+              {(id) => (
+                <input
+                  id={id}
+                  type="number"
+                  min={1000}
+                  max={20000}
+                  step={250}
+                  value={r.maxTypingDelayMs}
+                  onChange={(e) =>
+                    setRule('maxTypingDelayMs', Math.max(r.minTypingDelayMs, Number(e.target.value)))
+                  }
+                  className="w-full px-3 py-2 text-[13px] tabular-nums"
+                />
+              )}
             </Field>
 
             <Field label="Pausa manual (h)">
-              <input
-                type="number"
-                min={1}
-                max={168}
-                value={r.humanTakeoverHours}
-                onChange={(e) =>
-                  setRule('humanTakeoverHours', Math.max(1, Number(e.target.value)))
-                }
-                className="w-full px-3 py-2 text-[13px] tabular-nums"
-              />
+              {(id) => (
+                <input
+                  id={id}
+                  type="number"
+                  min={1}
+                  max={168}
+                  value={r.humanTakeoverHours}
+                  onChange={(e) =>
+                    setRule('humanTakeoverHours', Math.max(1, Number(e.target.value)))
+                  }
+                  className="w-full px-3 py-2 text-[13px] tabular-nums"
+                />
+              )}
             </Field>
           </div>
         </div>
@@ -285,31 +306,28 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
           checked={r.pauseOnHumanTakeover}
           onChange={(v) => setRule('pauseOnHumanTakeover', v)}
           label="Pausar ao assumir manualmente"
-          description="Detecta quando você responde na conversa e suspende a IA nela."
         />
         <Toggle
           checked={r.escalateOnMediaOnly}
           onChange={(v) => setRule('escalateOnMediaOnly', v)}
           label="Revisar mídia sem texto"
-          description="Áudios, imagens ou figurinhas vão para a fila de revisão."
         />
         <Toggle
           checked={r.escalateOnExternalLinks}
           onChange={(v) => setRule('escalateOnExternalLinks', v)}
           label="Bloquear links suspeitos e golpes"
-          description="Escala URLs externas, códigos de verificação e pedidos de WhatsApp (exceto se você liberar WhatsApp no Perfil)."
+          description="URLs externas, códigos e pedidos de WhatsApp (exceto se liberado no Perfil)."
         />
         <Toggle
           checked={r.escalateOnTradeOffers}
           onChange={(v) => setRule('escalateOnTradeOffers', v)}
           label="Revisar propostas de troca"
-          description="Encaminha qualquer oferta de troca para sua decisão."
         />
         <Toggle
           checked={r.autoScanUnreadThreads}
           onChange={(v) => setRule('autoScanUnreadThreads', v)}
           label="Abrir conversas não lidas"
-          description="Alterna para threads não lidas no Inbox quando você estiver ocioso."
+          description="Somente quando você estiver ocioso."
         />
 
         <div className="pt-3 space-y-3">
@@ -317,25 +335,30 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
             checked={r.activeHoursEnabled}
             onChange={(v) => setRule('activeHoursEnabled', v)}
             label="Horário de funcionamento"
-            description="Restringe o funcionamento a uma janela diária."
           />
           {r.activeHoursEnabled && (
-            <div className="flex items-center gap-3 pb-1">
+            <div className="flex flex-wrap items-center gap-3 pb-1">
               <Field label="Início">
-                <input
-                  type="time"
-                  value={r.activeHoursStart}
-                  onChange={(e) => setRule('activeHoursStart', e.target.value)}
-                  className="px-3 py-2 text-[13px] tabular-nums"
-                />
+                {(id) => (
+                  <input
+                    id={id}
+                    type="time"
+                    value={r.activeHoursStart}
+                    onChange={(e) => setRule('activeHoursStart', e.target.value)}
+                    className="px-3 py-2 text-[13px] tabular-nums"
+                  />
+                )}
               </Field>
               <Field label="Fim">
-                <input
-                  type="time"
-                  value={r.activeHoursEnd}
-                  onChange={(e) => setRule('activeHoursEnd', e.target.value)}
-                  className="px-3 py-2 text-[13px] tabular-nums"
-                />
+                {(id) => (
+                  <input
+                    id={id}
+                    type="time"
+                    value={r.activeHoursEnd}
+                    onChange={(e) => setRule('activeHoursEnd', e.target.value)}
+                    className="px-3 py-2 text-[13px] tabular-nums"
+                  />
+                )}
               </Field>
             </div>
           )}
@@ -344,23 +367,19 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
 
       {/* Notificações no Discord (Webhook) */}
       <div className="fb-card space-y-4 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-fb-divider-subtle pb-3.5">
-          <div>
-            <h3 className="text-[15px] font-bold text-fb-primary">
-              Notificações no Discord (Webhook)
-            </h3>
-            <p className="text-[12.5px] text-fb-secondary-text">
-              Envia um alerta em um canal do Discord com menção ao vendedor sempre que a IA
-              encaminhar uma conversa para intervenção humana.
-            </p>
-          </div>
-          <Toggle
-            checked={dw.enabled}
-            onChange={(v) => void handleToggleDiscordEnabled(v)}
-            accent="blue"
-            ariaLabel="Ativar notificações no Discord"
-          />
-        </div>
+        <CardHeader
+          bordered
+          title="Notificações no Discord (Webhook)"
+          description="Alerta ao escalar uma conversa para revisão humana."
+          actions={
+            <Toggle
+              checked={dw.enabled}
+              onChange={(v) => void handleToggleDiscordEnabled(v)}
+              accent="blue"
+              ariaLabel="Ativar notificações no Discord"
+            />
+          }
+        />
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
@@ -369,27 +388,30 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
             hint={
               dw.webhookUrl.trim() && !hasValidUrl
                 ? 'URL inválida. Use o link copiado em Configurações do Canal → Integrações → Webhooks.'
-                : 'No Discord: Editar Canal → Integrações → Webhooks → Novo Webhook → Copiar URL.'
+                : 'Editar Canal → Integrações → Webhooks → Copiar URL.'
             }
           >
-            <div className="flex items-center gap-2">
-              <input
-                type={showWebhookUrl ? 'text' : 'password'}
-                value={dw.webhookUrl}
-                onChange={(e) => setDiscord('webhookUrl', e.target.value)}
-                placeholder="https://discord.com/api/webhooks/..."
-                className="w-full px-3 py-2 font-mono text-[13px]"
-              />
-              <button
-                type="button"
-                onClick={() => setShowWebhookUrl((v) => !v)}
-                title={showWebhookUrl ? 'Ocultar URL' : 'Mostrar URL'}
-                aria-label={showWebhookUrl ? 'Ocultar URL do Webhook' : 'Mostrar URL do Webhook'}
-                className="fb-icon-circle h-9 w-9 shrink-0"
-              >
-                {showWebhookUrl ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
+            {(id) => (
+              <div className="flex items-center gap-2">
+                <input
+                  id={id}
+                  type={showWebhookUrl ? 'text' : 'password'}
+                  value={dw.webhookUrl}
+                  onChange={(e) => setDiscord('webhookUrl', e.target.value)}
+                  placeholder="https://discord.com/api/webhooks/..."
+                  className="w-full px-3 py-2 font-mono text-[13px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowWebhookUrl((v) => !v)}
+                  title={showWebhookUrl ? 'Ocultar URL' : 'Mostrar URL'}
+                  aria-label={showWebhookUrl ? 'Ocultar URL do Webhook' : 'Mostrar URL do Webhook'}
+                  className="fb-icon-circle h-9 w-9 shrink-0"
+                >
+                  {showWebhookUrl ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            )}
           </Field>
 
           <Field
@@ -397,24 +419,25 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
             className="sm:col-span-2"
             action={
               cleanUserId ? (
-                <span className="rounded-full bg-fb-green-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-fb-green-text">
+                <Badge tone="green" mono>
                   Menciona &lt;@{cleanUserId}&gt;
-                </span>
+                </Badge>
               ) : hasRawUserId ? (
-                <span className="rounded-full bg-fb-amber-soft px-2 py-0.5 text-[11px] font-semibold text-fb-amber-text">
-                  ID deve ter 15–22 dígitos
-                </span>
+                <Badge tone="amber">ID deve ter 15–22 dígitos</Badge>
               ) : null
             }
             hint="No Discord: Configurações → Avançado → Modo Desenvolvedor, depois clique com o botão direito no seu perfil → Copiar ID do usuário. Deixe vazio para não mencionar."
           >
-            <input
-              type="text"
-              value={dw.mentionUserId}
-              onChange={(e) => setDiscord('mentionUserId', e.target.value)}
-              placeholder="Ex: 123456789012345678"
-              className="w-full px-3 py-2 font-mono text-[13px] tabular-nums"
-            />
+            {(id) => (
+              <input
+                id={id}
+                type="text"
+                value={dw.mentionUserId}
+                onChange={(e) => setDiscord('mentionUserId', e.target.value)}
+                placeholder="Ex: 123456789012345678"
+                className="w-full px-3 py-2 font-mono text-[13px] tabular-nums"
+              />
+            )}
           </Field>
         </div>
 
@@ -422,16 +445,17 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
           <Toggle
             size="sm"
             checked={dw.notifyInDraftMode}
+            disabled={!dw.enabled}
             onChange={(v) => setDiscord('notifyInDraftMode', v)}
             label="Notificar também no Modo Rascunho"
-            description="Quando desativado, envia alerta no Discord apenas em escalonamentos reais (dúvida, oferta abaixo do mínimo, link suspeito, falha de envio, etc.)."
+            description="Desativado: alerta só em escalonamentos reais."
           />
           <Toggle
             size="sm"
             checked={dw.notifyOnCriticalErrors}
+            disabled={!dw.enabled}
             onChange={(v) => setDiscord('notifyOnCriticalErrors', v)}
             label="Notificar erros críticos da IA"
-            description="Avisa no canal se a sessão OAuth/API Key expirar ou falhar."
           />
         </div>
 

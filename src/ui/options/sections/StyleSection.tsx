@@ -1,5 +1,4 @@
 import {
-  ChevronDown,
   Inbox,
   Plus,
   RotateCcw,
@@ -22,9 +21,14 @@ import type {
   StyleSampleSource,
 } from '../../../shared/types';
 import {
+  Badge,
+  CardHeader,
+  Collapsible,
   EmptyState,
   Field,
   Notice,
+  ProgressBar,
+  SectionHeader,
   SegmentedControl,
   Select,
   StatusDot,
@@ -37,6 +41,10 @@ interface StyleSectionProps {
   mutate: (
     updater: (draft: ExtensionStorageState) => ExtensionStorageState | void
   ) => Promise<ExtensionStorageState>;
+  commitMutate?: (
+    updater: (draft: ExtensionStorageState) => ExtensionStorageState | void
+  ) => Promise<ExtensionStorageState>;
+  hasUnsavedChanges?: boolean;
 }
 
 const SOURCE_LABELS: Record<StyleSampleSource, string> = {
@@ -67,7 +75,13 @@ function parseLineList(raw: string): string[] {
     .filter(Boolean);
 }
 
-export function StyleSection({ state, mutate }: StyleSectionProps) {
+export function StyleSection({
+  state,
+  mutate,
+  commitMutate,
+  hasUnsavedChanges = false,
+}: StyleSectionProps) {
+  const persistMutate = commitMutate ?? mutate;
   const sl = state.styleLearning;
   const profile = sl.profile;
   const scan = sl.scanStatus;
@@ -119,6 +133,13 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
   };
 
   const handleStudyNow = async () => {
+    if (hasUnsavedChanges) {
+      setFeedback({
+        type: 'warning',
+        text: 'Salve as alterações no topo antes de estudar o estilo com IA.',
+      });
+      return;
+    }
     setStudying(true);
     setFeedback(null);
     const resp = await sendRuntimeMessage<StudyStyleResponseData>({
@@ -167,7 +188,10 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
     setManualBuyer('');
     setManualSeller('');
     setAddingManual(false);
-    setFeedback({ type: 'ok', text: 'Exemplo manual salvo no corpus de estilo.' });
+    setFeedback({
+      type: 'ok',
+      text: 'Exemplo manual adicionado. Clique em "Salvar alterações" no topo para gravar.',
+    });
   };
 
   const handleDeleteSample = (sampleId: string) => {
@@ -202,56 +226,51 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
 
   return (
     <section className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h2 className="text-[20px] font-bold tracking-tight text-fb-primary">Estilo & Voz</h2>
-          <p className="text-[13px] text-fb-secondary-text">
-            A IA estuda suas respostas reais no Marketplace para escrever de forma humanizada e
-            parecida com você.
-          </p>
-        </div>
+      <SectionHeader
+        title="Estilo & Voz"
+        actions={
+          <>
+            {scan.running ? (
+              <button
+                type="button"
+                onClick={() => void handleStopScan()}
+                className="fb-btn-warning-tint px-3 py-2 text-[13px]"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+                Cancelar coleta
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={studying}
+                onClick={() => void handleStartScan()}
+                title="Abre todas as conversas do Inbox uma por vez, salva suas respostas reais e fecha cada bate-papo ao terminar"
+                className="fb-btn-tint px-3.5 py-2 text-[13px]"
+              >
+                <Inbox className="h-4 w-4" />
+                Coletar do Inbox
+              </button>
+            )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          {scan.running ? (
             <button
               type="button"
-              onClick={() => void handleStopScan()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-fb-amber-soft px-3 py-2 text-[13px] font-semibold text-fb-amber-text transition hover:brightness-95"
+              disabled={studying || scan.running || !aiReady || sl.samples.length < 3}
+              title={
+                !aiReady
+                  ? 'Conecte um provedor de IA em IA & Modelos'
+                  : sl.samples.length < 3
+                    ? 'Colete pelo menos 3 mensagens reais suas primeiro'
+                    : 'Analisa suas mensagens coletadas e atualiza seu perfil de estilo agora'
+              }
+              onClick={() => void handleStudyNow()}
+              className="fb-btn-primary px-3.5 py-2 text-[13px]"
             >
-              <Square className="h-3.5 w-3.5 fill-current" />
-              Cancelar coleta
+              <Sparkles className="h-4 w-4" />
+              {studying ? 'Estudando...' : 'Estudar estilo agora'}
             </button>
-          ) : (
-            <button
-              type="button"
-              disabled={studying}
-              onClick={() => void handleStartScan()}
-              title="Abre todas as conversas do Inbox uma por vez, salva suas respostas reais e fecha cada bate-papo ao terminar"
-              className="fb-btn-tint px-3.5 py-2 text-[13px]"
-            >
-              <Inbox className="h-4 w-4" />
-              Coletar do Inbox
-            </button>
-          )}
-
-          <button
-            type="button"
-            disabled={studying || scan.running || !aiReady || sl.samples.length < 3}
-            title={
-              !aiReady
-                ? 'Conecte um provedor de IA em IA & Modelos'
-                : sl.samples.length < 3
-                  ? 'Colete pelo menos 3 mensagens reais suas primeiro'
-                  : 'Analisa suas mensagens coletadas e atualiza seu perfil de estilo agora'
-            }
-            onClick={() => void handleStudyNow()}
-            className="fb-btn-primary px-3.5 py-2 text-[13px]"
-          >
-            <Sparkles className="h-4 w-4" />
-            {studying ? 'Estudando...' : 'Estudar estilo agora'}
-          </button>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       {scan.running && (
         <Notice tone="info">
@@ -265,8 +284,8 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
         <Notice
           tone="warning"
           onDismiss={() =>
-            updateStyle((d) => {
-              d.scanStatus.lastError = null;
+            void persistMutate((d) => {
+              d.styleLearning.scanStatus.lastError = null;
             })
           }
         >
@@ -313,7 +332,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
           </div>
 
           {profile?.lastStudiedAt && (
-            <span className="font-mono text-[11px] text-fb-secondary-text tabular-nums">
+            <span className="text-[12px] text-fb-secondary-text tabular-nums">
               {profile.lastStudiedModel ?? 'IA'} · {profile.analyzedSampleCount} msgs ·{' '}
               {new Date(profile.lastStudiedAt).toLocaleString('pt-BR', {
                 day: '2-digit',
@@ -334,16 +353,18 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                   ? 'Próximo re-estudo automático'
                   : 'Progresso para o primeiro estudo automático'}
               </span>
-              <span className="font-mono font-semibold tabular-nums text-fb-primary">
+              <span className="font-semibold tabular-nums text-fb-primary">
                 {batchCurrent} / {batchTarget} msgs
               </span>
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-fb-secondary">
-              <div
-                className="h-full rounded-full bg-fb-blue transition-all duration-300"
-                style={{ width: `${batchPct}%` }}
-              />
-            </div>
+            <ProgressBar
+              value={batchPct}
+              label={
+                hasProfile
+                  ? 'Progresso para o próximo re-estudo automático'
+                  : 'Progresso para o primeiro estudo automático'
+              }
+            />
           </div>
         )}
 
@@ -356,7 +377,6 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
               })
             }
             label="Aplicar estilo aprendido nas respostas"
-            description="Faz a IA imitar seu vocabulário, pontuação e jeito natural de responder mantendo todas as regras de segurança."
           />
 
           <Toggle
@@ -367,7 +387,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
               })
             }
             label="Capturar suas mensagens reais automaticamente"
-            description="Aprende com conversas que você abrir/responder no Marketplace e com rascunhos editados na Revisão. Ignora mensagens da própria IA e mascara CPF, telefone, Pix e e-mail."
+            description="Ignora mensagens da IA e mascara CPF, telefone, Pix e e-mail."
           />
 
           <Toggle
@@ -378,7 +398,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
               })
             }
             label="Re-estudar automaticamente em lotes"
-            description="Atualiza seu perfil sozinha ao atingir o número de novas mensagens abaixo (cooldown de 15 min)."
+            description="Cooldown de 15 min."
           />
         </div>
 
@@ -387,13 +407,14 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
             label="Mensagens separadas (bolhas de chat)"
             hint={
               sl.splitMessagesMode === 'auto_by_style'
-                ? 'Segue automaticamente o hábito detectado na sua personalidade (envia em 2–3 mensagens curtas se você costuma escrever assim).'
+                ? 'Segue o hábito detectado na sua personalidade.'
                 : sl.splitMessagesMode === 'always'
-                  ? 'Permite quebrar respostas com 2 ou 3 ideias em mensagens curtas separadas com pausa natural entre elas.'
-                  : 'Envia sempre tudo em 1 único bloco de mensagem.'
+                  ? 'Quebra respostas com várias ideias em 2–3 mensagens curtas.'
+                  : 'Envia sempre em 1 único bloco.'
             }
           >
             <SegmentedControl<SplitMessagesMode>
+              ariaLabel="Mensagens separadas"
               size="sm"
               value={sl.splitMessagesMode}
               onChange={(mode) =>
@@ -413,33 +434,39 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
         {sl.autoStudyEnabled && (
           <div className="grid gap-3 border-t border-fb-divider-subtle pt-4 sm:grid-cols-2">
             <Field label="Mínimo para o 1º estudo (msgs)">
-              <input
-                type="number"
-                min={3}
-                max={30}
-                value={sl.minSamplesForFirstStudy}
-                onChange={(e) =>
-                  updateStyle((d) => {
-                    d.minSamplesForFirstStudy = Math.max(3, Math.min(30, Number(e.target.value) || 5));
-                  })
-                }
-                className="w-full px-3 py-2 text-[13px] tabular-nums"
-              />
+              {(id) => (
+                <input
+                  id={id}
+                  type="number"
+                  min={3}
+                  max={30}
+                  value={sl.minSamplesForFirstStudy}
+                  onChange={(e) =>
+                    updateStyle((d) => {
+                      d.minSamplesForFirstStudy = Math.max(3, Math.min(30, Number(e.target.value) || 5));
+                    })
+                  }
+                  className="w-full px-3 py-2 text-[13px] tabular-nums"
+                />
+              )}
             </Field>
 
             <Field label="Re-estudar a cada (novas msgs)">
-              <input
-                type="number"
-                min={2}
-                max={50}
-                value={sl.reStudyEveryNSamples}
-                onChange={(e) =>
-                  updateStyle((d) => {
-                    d.reStudyEveryNSamples = Math.max(2, Math.min(50, Number(e.target.value) || 8));
-                  })
-                }
-                className="w-full px-3 py-2 text-[13px] tabular-nums"
-              />
+              {(id) => (
+                <input
+                  id={id}
+                  type="number"
+                  min={2}
+                  max={50}
+                  value={sl.reStudyEveryNSamples}
+                  onChange={(e) =>
+                    updateStyle((d) => {
+                      d.reStudyEveryNSamples = Math.max(2, Math.min(50, Number(e.target.value) || 8));
+                    })
+                  }
+                  className="w-full px-3 py-2 text-[13px] tabular-nums"
+                />
+              )}
             </Field>
           </div>
         )}
@@ -450,7 +477,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
         <EmptyState
           icon={<Wand2 className="h-6 w-6 text-fb-blue stroke-[1.75]" />}
           title="Perfil de estilo ainda não gerado"
-          description={`Use "Coletar do Inbox" para ler suas conversas recentes agora ou apenas continue respondendo no Marketplace — ao juntar ${sl.minSamplesForFirstStudy} mensagens reais, a IA cria seu perfil automaticamente.`}
+          description={`Criado automaticamente ao juntar ${sl.minSamplesForFirstStudy} mensagens reais.`}
           action={
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
@@ -478,189 +505,219 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
         />
       ) : (
         <div className="fb-card space-y-5 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fb-divider-subtle pb-3">
-            <div>
-              <h3 className="text-[15px] font-bold text-fb-primary">
-                Perfil comportamental aprendido
-              </h3>
-              <p className="text-[12.5px] text-fb-secondary-text">
-                Você pode ajustar qualquer campo livremente; as notas fixas são sempre preservadas.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleResetProfile}
-              className="fb-btn-danger-tint px-2.5 py-1.5 text-[12px]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Resetar perfil
-            </button>
-          </div>
+          <CardHeader
+            bordered
+            title="Perfil comportamental aprendido"
+            actions={
+              <button
+                type="button"
+                onClick={handleResetProfile}
+                className="fb-btn-danger-tint px-2.5 py-1.5 text-[12px]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Resetar perfil
+              </button>
+            }
+          />
 
           <Field label="Resumo da sua forma de falar">
-            <textarea
-              rows={2}
-              value={profile.summary}
-              onChange={(e) =>
-                updateProfile((p) => {
-                  p.summary = e.target.value;
-                })
-              }
-              className="w-full px-3 py-2 text-[13px] leading-relaxed"
-            />
+            {(id) => (
+              <textarea
+                id={id}
+                rows={2}
+                value={profile.summary}
+                onChange={(e) =>
+                  updateProfile((p) => {
+                    p.summary = e.target.value;
+                  })
+                }
+                className="w-full px-3 py-2 text-[13px] leading-relaxed"
+              />
+            )}
           </Field>
 
           {/* Writing Mechanics */}
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Tamanho médio">
-              <Select<SellerStyleWritingMechanics['avgLength']>
-                value={profile.writingMechanics.avgLength}
-                onChange={(v) =>
-                  updateProfile((p) => {
-                    p.writingMechanics.avgLength = v;
-                  })
-                }
-                options={[
-                  { value: 'very_short', label: 'Muito curto (1 frase)' },
-                  { value: 'short', label: 'Curto (1–2 frases)' },
-                  { value: 'medium', label: 'Médio (2–3 frases)' },
-                ]}
-              />
+              {(id) => (
+                <Select<SellerStyleWritingMechanics['avgLength']>
+                  id={id}
+                  value={profile.writingMechanics.avgLength}
+                  onChange={(v) =>
+                    updateProfile((p) => {
+                      p.writingMechanics.avgLength = v;
+                    })
+                  }
+                  options={[
+                    { value: 'very_short', label: 'Muito curto (1 frase)' },
+                    { value: 'short', label: 'Curto (1–2 frases)' },
+                    { value: 'medium', label: 'Médio (2–3 frases)' },
+                  ]}
+                />
+              )}
             </Field>
 
             <Field label="Maiúsculas / minúsculas">
-              <Select<SellerStyleWritingMechanics['capitalization']>
-                value={profile.writingMechanics.capitalization}
-                onChange={(v) =>
-                  updateProfile((p) => {
-                    p.writingMechanics.capitalization = v;
-                  })
-                }
-                options={[
-                  { value: 'standard', label: 'Padrão' },
-                  { value: 'relaxed_lowercase', label: 'Minúsculas descontraídas' },
-                  { value: 'mixed', label: 'Misto informal' },
-                ]}
-              />
+              {(id) => (
+                <Select<SellerStyleWritingMechanics['capitalization']>
+                  id={id}
+                  value={profile.writingMechanics.capitalization}
+                  onChange={(v) =>
+                    updateProfile((p) => {
+                      p.writingMechanics.capitalization = v;
+                    })
+                  }
+                  options={[
+                    { value: 'standard', label: 'Padrão' },
+                    { value: 'relaxed_lowercase', label: 'Minúsculas descontraídas' },
+                    { value: 'mixed', label: 'Misto informal' },
+                  ]}
+                />
+              )}
             </Field>
 
             <Field label="Uso de emojis">
-              <Select<SellerStyleWritingMechanics['emojiUsage']>
-                value={profile.writingMechanics.emojiUsage}
-                onChange={(v) =>
-                  updateProfile((p) => {
-                    p.writingMechanics.emojiUsage = v;
-                  })
-                }
-                options={[
-                  { value: 'none', label: 'Não usa' },
-                  { value: 'rare', label: 'Raro (máx. 1)' },
-                  { value: 'moderate', label: 'Moderado (1–2)' },
-                ]}
-              />
+              {(id) => (
+                <Select<SellerStyleWritingMechanics['emojiUsage']>
+                  id={id}
+                  value={profile.writingMechanics.emojiUsage}
+                  onChange={(v) =>
+                    updateProfile((p) => {
+                      p.writingMechanics.emojiUsage = v;
+                    })
+                  }
+                  options={[
+                    { value: 'none', label: 'Não usa' },
+                    { value: 'rare', label: 'Raro (máx. 1)' },
+                    { value: 'moderate', label: 'Moderado (1–2)' },
+                  ]}
+                />
+              )}
             </Field>
 
             <Field label="Pontuação e ritmo" className="sm:col-span-2">
-              <input
-                type="text"
-                value={profile.writingMechanics.punctuationStyle}
-                onChange={(e) =>
-                  updateProfile((p) => {
-                    p.writingMechanics.punctuationStyle = e.target.value;
-                  })
-                }
-                placeholder="Ex: raramente usa ponto final, usa ! em saudações"
-                className="w-full px-3 py-2 text-xs"
-              />
+              {(id) => (
+                <input
+                  id={id}
+                  type="text"
+                  value={profile.writingMechanics.punctuationStyle}
+                  onChange={(e) =>
+                    updateProfile((p) => {
+                      p.writingMechanics.punctuationStyle = e.target.value;
+                    })
+                  }
+                  placeholder="Ex: raramente usa ponto final, usa ! em saudações"
+                  className="w-full px-3 py-2 text-[13px]"
+                />
+              )}
             </Field>
 
-            <Field label="Emojis favoritos (vírgula)">
-              <input
-                type="text"
-                value={emojisDraft}
-                onChange={(e) => {
-                  setEmojisDraft(e.target.value);
-                  updateProfile((p) => {
-                    p.writingMechanics.favoriteEmojis = parseCommaList(e.target.value);
-                  });
-                }}
-                placeholder="👍, 🙏"
-                className="w-full px-3 py-2 text-xs"
-              />
+            <Field
+              label="Emojis favoritos (vírgula)"
+              disabled={profile.writingMechanics.emojiUsage === 'none'}
+            >
+              {(id) => (
+                <input
+                  id={id}
+                  type="text"
+                  disabled={profile.writingMechanics.emojiUsage === 'none'}
+                  value={emojisDraft}
+                  onChange={(e) => {
+                    setEmojisDraft(e.target.value);
+                    updateProfile((p) => {
+                      p.writingMechanics.favoriteEmojis = parseCommaList(e.target.value);
+                    });
+                  }}
+                  placeholder="👍, 🙏"
+                  className="w-full px-3 py-2 text-[13px]"
+                />
+              )}
             </Field>
           </div>
 
           <Toggle
             checked={profile.writingMechanics.usesShortBursts}
+            disabled={sl.splitMessagesMode !== 'auto_by_style'}
             onChange={(v) =>
               updateProfile((p) => {
                 p.writingMechanics.usesShortBursts = v;
               })
             }
             label="Enviar em mensagens curtas separadas (2–3 bolhas)"
-            description="Quando ativo (e no modo 'Seguir personalidade'), a IA divide respostas com mais de uma ideia em mensagens curtas em sequência."
           />
 
           {/* Vocabulary */}
           <div className="grid gap-4 border-t border-fb-divider-subtle pt-4 sm:grid-cols-2">
             <Field label="Saudações típicas (vírgula)">
-              <input
-                type="text"
-                value={greetingsDraft}
-                onChange={(e) => {
-                  setGreetingsDraft(e.target.value);
-                  updateProfile((p) => {
-                    p.greetings = parseCommaList(e.target.value);
-                  });
-                }}
-                placeholder="Opa, Oi tudo bem, Fala!"
-                className="w-full px-3 py-2 text-xs"
-              />
+              {(id) => (
+                <input
+                  id={id}
+                  type="text"
+                  value={greetingsDraft}
+                  onChange={(e) => {
+                    setGreetingsDraft(e.target.value);
+                    updateProfile((p) => {
+                      p.greetings = parseCommaList(e.target.value);
+                    });
+                  }}
+                  placeholder="Opa, Oi tudo bem, Fala!"
+                  className="w-full px-3 py-2 text-[13px]"
+                />
+              )}
             </Field>
 
             <Field label="Fechamentos típicos (vírgula)">
-              <input
-                type="text"
-                value={closingsDraft}
-                onChange={(e) => {
-                  setClosingsDraft(e.target.value);
-                  updateProfile((p) => {
-                    p.closings = parseCommaList(e.target.value);
-                  });
-                }}
-                placeholder="Qualquer coisa só chamar, Valeu!"
-                className="w-full px-3 py-2 text-xs"
-              />
+              {(id) => (
+                <input
+                  id={id}
+                  type="text"
+                  value={closingsDraft}
+                  onChange={(e) => {
+                    setClosingsDraft(e.target.value);
+                    updateProfile((p) => {
+                      p.closings = parseCommaList(e.target.value);
+                    });
+                  }}
+                  placeholder="Qualquer coisa só chamar, Valeu!"
+                  className="w-full px-3 py-2 text-[13px]"
+                />
+              )}
             </Field>
 
             <Field label="Vocabulário e abreviações (vírgula)">
-              <input
-                type="text"
-                value={vocabDraft}
-                onChange={(e) => {
-                  setVocabDraft(e.target.value);
-                  updateProfile((p) => {
-                    p.vocabularyAndSlang = parseCommaList(e.target.value);
-                  });
-                }}
-                placeholder="vc, pra, tá, blz, fechou, show"
-                className="w-full px-3 py-2 text-xs"
-              />
+              {(id) => (
+                <input
+                  id={id}
+                  type="text"
+                  value={vocabDraft}
+                  onChange={(e) => {
+                    setVocabDraft(e.target.value);
+                    updateProfile((p) => {
+                      p.vocabularyAndSlang = parseCommaList(e.target.value);
+                    });
+                  }}
+                  placeholder="vc, pra, tá, blz, fechou, show"
+                  className="w-full px-3 py-2 text-[13px]"
+                />
+              )}
             </Field>
 
             <Field label="Expressões a evitar (vírgula)">
-              <input
-                type="text"
-                value={avoidDraft}
-                onChange={(e) => {
-                  setAvoidDraft(e.target.value);
-                  updateProfile((p) => {
-                    p.avoidPhrases = parseCommaList(e.target.value);
-                  });
-                }}
-                placeholder="Prezado, Fico à disposição, Atenciosamente"
-                className="w-full px-3 py-2 text-xs"
-              />
+              {(id) => (
+                <input
+                  id={id}
+                  type="text"
+                  value={avoidDraft}
+                  onChange={(e) => {
+                    setAvoidDraft(e.target.value);
+                    updateProfile((p) => {
+                      p.avoidPhrases = parseCommaList(e.target.value);
+                    });
+                  }}
+                  placeholder="Prezado, Fico à disposição, Atenciosamente"
+                  className="w-full px-3 py-2 text-[13px]"
+                />
+              )}
             </Field>
           </div>
 
@@ -669,111 +726,126 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
             <h4 className="text-[13px] font-bold text-fb-primary">Padrões por situação</h4>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Disponibilidade">
-                <input
-                  type="text"
-                  value={profile.situationalPatterns.availability}
-                  onChange={(e) =>
-                    updateProfile((p) => {
-                      p.situationalPatterns.availability = e.target.value;
-                    })
-                  }
-                  placeholder="Como costuma confirmar se ainda está disponível"
-                  className="w-full px-3 py-2 text-xs"
-                />
+                {(id) => (
+                  <input
+                    id={id}
+                    type="text"
+                    value={profile.situationalPatterns.availability}
+                    onChange={(e) =>
+                      updateProfile((p) => {
+                        p.situationalPatterns.availability = e.target.value;
+                      })
+                    }
+                    placeholder="Como costuma confirmar se ainda está disponível"
+                    className="w-full px-3 py-2 text-[13px]"
+                  />
+                )}
               </Field>
 
               <Field label="Negociação / desconto">
-                <input
-                  type="text"
-                  value={profile.situationalPatterns.negotiation}
-                  onChange={(e) =>
-                    updateProfile((p) => {
-                      p.situationalPatterns.negotiation = e.target.value;
-                    })
-                  }
-                  placeholder="Como costuma responder pedidos de desconto"
-                  className="w-full px-3 py-2 text-xs"
-                />
+                {(id) => (
+                  <input
+                    id={id}
+                    type="text"
+                    value={profile.situationalPatterns.negotiation}
+                    onChange={(e) =>
+                      updateProfile((p) => {
+                        p.situationalPatterns.negotiation = e.target.value;
+                      })
+                    }
+                    placeholder="Como costuma responder pedidos de desconto"
+                    className="w-full px-3 py-2 text-[13px]"
+                  />
+                )}
               </Field>
 
               <Field label="Retirada / localização">
-                <input
-                  type="text"
-                  value={profile.situationalPatterns.pickupAndLocation}
-                  onChange={(e) =>
-                    updateProfile((p) => {
-                      p.situationalPatterns.pickupAndLocation = e.target.value;
-                    })
-                  }
-                  placeholder="Como passa o bairro e combina retirada"
-                  className="w-full px-3 py-2 text-xs"
-                />
+                {(id) => (
+                  <input
+                    id={id}
+                    type="text"
+                    value={profile.situationalPatterns.pickupAndLocation}
+                    onChange={(e) =>
+                      updateProfile((p) => {
+                        p.situationalPatterns.pickupAndLocation = e.target.value;
+                      })
+                    }
+                    placeholder="Como passa o bairro e combina retirada"
+                    className="w-full px-3 py-2 text-[13px]"
+                  />
+                )}
               </Field>
 
               <Field label="Entrega / envio">
-                <input
-                  type="text"
-                  value={profile.situationalPatterns.delivery}
-                  onChange={(e) =>
-                    updateProfile((p) => {
-                      p.situationalPatterns.delivery = e.target.value;
-                    })
-                  }
-                  placeholder="Como explica Uber Flash, motoboy ou entrega"
-                  className="w-full px-3 py-2 text-xs"
-                />
+                {(id) => (
+                  <input
+                    id={id}
+                    type="text"
+                    value={profile.situationalPatterns.delivery}
+                    onChange={(e) =>
+                      updateProfile((p) => {
+                        p.situationalPatterns.delivery = e.target.value;
+                      })
+                    }
+                    placeholder="Como explica Uber Flash, motoboy ou entrega"
+                    className="w-full px-3 py-2 text-[13px]"
+                  />
+                )}
               </Field>
 
               <Field label="Agendamento" className="sm:col-span-2">
-                <input
-                  type="text"
-                  value={profile.situationalPatterns.scheduling}
-                  onChange={(e) =>
-                    updateProfile((p) => {
-                      p.situationalPatterns.scheduling = e.target.value;
-                    })
-                  }
-                  placeholder="Como combina dia e horário com o comprador"
-                  className="w-full px-3 py-2 text-xs"
-                />
+                {(id) => (
+                  <input
+                    id={id}
+                    type="text"
+                    value={profile.situationalPatterns.scheduling}
+                    onChange={(e) =>
+                      updateProfile((p) => {
+                        p.situationalPatterns.scheduling = e.target.value;
+                      })
+                    }
+                    placeholder="Como combina dia e horário com o comprador"
+                    className="w-full px-3 py-2 text-[13px]"
+                  />
+                )}
               </Field>
             </div>
           </div>
 
           {/* Guidelines & Fixed Notes */}
           <div className="space-y-4 border-t border-fb-divider-subtle pt-4">
-            <Field
-              label="Diretrizes comportamentais (1 por linha)"
-              hint="Instruções práticas geradas pela IA a partir das suas mensagens reais."
-            >
-              <textarea
-                rows={4}
-                value={guidelinesDraft}
-                onChange={(e) => {
-                  setGuidelinesDraft(e.target.value);
-                  updateProfile((p) => {
-                    p.styleGuidelines = parseLineList(e.target.value);
-                  });
-                }}
-                className="w-full px-3 py-2 text-xs leading-relaxed"
-              />
+            <Field label="Diretrizes comportamentais (1 por linha)">
+              {(id) => (
+                <textarea
+                  id={id}
+                  rows={4}
+                  value={guidelinesDraft}
+                  onChange={(e) => {
+                    setGuidelinesDraft(e.target.value);
+                    updateProfile((p) => {
+                      p.styleGuidelines = parseLineList(e.target.value);
+                    });
+                  }}
+                  className="w-full px-3 py-2 text-[13px] leading-relaxed"
+                />
+              )}
             </Field>
 
-            <Field
-              label="Notas fixas do vendedor (preservadas nos re-estudos)"
-              hint="Preferências permanentes que a IA nunca sobrescreve ao re-estudar automaticamente."
-            >
-              <textarea
-                rows={2}
-                value={profile.customNotes}
-                onChange={(e) =>
-                  updateProfile((p) => {
-                    p.customNotes = e.target.value;
-                  })
-                }
-                placeholder="Ex: Nunca chame o comprador de 'amigo' ou 'senhor'. Prefiro responder bem curto."
-                className="w-full px-3 py-2 text-xs leading-relaxed"
-              />
+            <Field label="Notas fixas do vendedor (preservadas nos re-estudos)">
+              {(id) => (
+                <textarea
+                  id={id}
+                  rows={2}
+                  value={profile.customNotes}
+                  onChange={(e) =>
+                    updateProfile((p) => {
+                      p.customNotes = e.target.value;
+                    })
+                  }
+                  placeholder="Ex: Nunca chame o comprador de 'amigo' ou 'senhor'. Prefiro responder bem curto."
+                  className="w-full px-3 py-2 text-[13px] leading-relaxed"
+                />
+              )}
             </Field>
           </div>
 
@@ -834,12 +906,13 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                       <button
                         type="button"
                         title="Remover exemplo"
+                        aria-label={`Remover exemplo ${idx + 1}`}
                         onClick={() =>
                           updateProfile((p) => {
                             p.fewShotExamples = p.fewShotExamples.filter((item) => item.id !== ex.id);
                           })
                         }
-                        className="fb-icon-circle h-7 w-7 hover:!bg-fb-red-soft hover:!text-fb-red-text"
+                        className="fb-icon-circle-danger h-7 w-7"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -882,241 +955,222 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
       )}
 
       {/* Card 3: Collected Samples & AI vs Seller Authorship Ledger */}
-      <div className="fb-card overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setSamplesOpen((v) => !v)}
-          className="flex w-full items-center justify-between gap-2 px-5 py-3.5 text-left transition hover:bg-fb-hover"
-        >
-          <div>
-            <h3 className="text-[14px] font-bold text-fb-primary">
-              Amostras e autoria ({sl.samples.length} suas · {aiOriginCount} da IA bloqueadas)
-            </h3>
-            <p className="text-[12px] text-fb-secondary-text">
-              Separação salva entre mensagens respondidas pela IA (nunca estudadas) e pelo vendedor
-              real.
-            </p>
+      <Collapsible
+        title={`Amostras e autoria (${sl.samples.length} suas · ${aiOriginCount} da IA bloqueadas)`}
+        open={samplesOpen}
+        onToggle={() => setSamplesOpen((v) => !v)}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="w-72 max-w-full">
+            <SegmentedControl<'samples' | 'origins'>
+              ariaLabel="Visualizar amostras ou autoria"
+              size="sm"
+              value={samplesTab}
+              onChange={setSamplesTab}
+              options={[
+                { value: 'samples', label: `Amostras (${sl.samples.length})` },
+                {
+                  value: 'origins',
+                  label: `IA vs Vendedor (${state.messageOrigins.length})`,
+                },
+              ]}
+            />
           </div>
-          <ChevronDown
-            className={`h-4 w-4 shrink-0 text-fb-secondary-text transition-transform ${
-              samplesOpen ? 'rotate-180 text-fb-blue-text' : ''
-            }`}
-          />
-        </button>
 
-        {samplesOpen && (
-          <div className="space-y-4 border-t border-fb-divider-subtle px-5 py-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="w-72">
-                <SegmentedControl<'samples' | 'origins'>
-                  size="sm"
-                  value={samplesTab}
-                  onChange={setSamplesTab}
-                  options={[
-                    { value: 'samples', label: `Amostras (${sl.samples.length})` },
-                    {
-                      value: 'origins',
-                      label: `IA vs Vendedor (${state.messageOrigins.length})`,
-                    },
-                  ]}
-                />
-              </div>
+          {samplesTab === 'samples' ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAddingManual((v) => !v)}
+                className="fb-btn-secondary px-3 py-1.5 text-[12px]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {addingManual ? 'Fechar formulário' : 'Exemplo manual'}
+              </button>
 
-              {samplesTab === 'samples' ? (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAddingManual((v) => !v)}
-                    className="fb-btn-secondary px-3 py-1.5 text-[12px]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    {addingManual ? 'Fechar formulário' : 'Exemplo manual'}
-                  </button>
-
-                  {sl.samples.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleClearSamples}
-                      className="fb-btn-danger-tint px-2.5 py-1.5 text-[12px]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Limpar
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <span className="text-[12px] font-medium text-fb-secondary-text tabular-nums">
-                  {sellerOriginCount} suas · {aiOriginCount} da IA
-                </span>
+              {sl.samples.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearSamples}
+                  className="fb-btn-danger-tint px-2.5 py-1.5 text-[12px]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Limpar
+                </button>
               )}
             </div>
+          ) : (
+            <span className="text-[12px] font-medium text-fb-secondary-text tabular-nums">
+              {sellerOriginCount} suas · {aiOriginCount} da IA
+            </span>
+          )}
+        </div>
 
-            {samplesTab === 'samples' && addingManual && (
-              <div className="space-y-3 rounded-lg border border-fb-divider-subtle bg-fb-surface-alt p-3.5">
-                <Field label="Pergunta do comprador (opcional)">
-                  <input
-                    type="text"
-                    value={manualBuyer}
-                    onChange={(e) => setManualBuyer(e.target.value)}
-                    placeholder="Ex: Oi, ainda tá disponível? Faz menor valor?"
-                    className="w-full px-3 py-2 text-[13px]"
-                  />
-                </Field>
-                <Field label="Como você responderia na prática">
-                  <textarea
-                    rows={2}
-                    value={manualSeller}
-                    onChange={(e) => setManualSeller(e.target.value)}
-                    placeholder="Ex: Opa, tá disponível sim! Esse já tá bem no limite mas se retirar hj consigo ver"
-                    className="w-full px-3 py-2 text-[13px] leading-relaxed"
-                  />
-                </Field>
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={!manualSeller.trim()}
-                    onClick={() => void handleAddManualSample()}
-                    className="fb-btn-primary px-3.5 py-1.5 text-[13px]"
-                  >
-                    Salvar amostra
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {samplesTab === 'samples' ? (
-              sl.samples.length === 0 ? (
-                <p className="text-[13px] text-fb-secondary-text">
-                  Nenhuma amostra capturada ainda. Abra conversas no Facebook Marketplace Inbox ou
-                  clique em "Coletar do Inbox".
-                </p>
-              ) : (
-                <>
-                  <div className="divide-y divide-fb-divider-subtle rounded-lg border border-fb-divider-subtle bg-fb-surface-alt overflow-hidden">
-                    {visibleSamples.map((s) => (
-                      <div key={s.id} className="space-y-1.5 px-3.5 py-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
-                                s.source === 'review_edit'
-                                  ? 'bg-fb-green-soft text-fb-green-text'
-                                  : s.source === 'manual'
-                                    ? 'bg-fb-active text-fb-blue-text'
-                                    : 'bg-fb-secondary text-fb-secondary-text'
-                              }`}
-                            >
-                              {SOURCE_LABELS[s.source]}
-                            </span>
-                            {s.wasMultiBubble && (
-                              <span className="text-[11px] text-fb-secondary-text">· msgs seguidas</span>
-                            )}
-                            <span className="text-[11px] text-fb-muted tabular-nums">
-                              {new Date(s.capturedAt).toLocaleDateString('pt-BR')}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            title="Excluir amostra"
-                            onClick={() => handleDeleteSample(s.id)}
-                            className="fb-icon-circle h-7 w-7 hover:!bg-fb-red-soft hover:!text-fb-red-text"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-
-                        {s.buyerMessage && (
-                          <p className="text-[12px] text-fb-secondary-text">
-                            <span className="font-semibold text-fb-muted">Comprador:</span>{' '}
-                            {s.buyerMessage}
-                          </p>
-                        )}
-                        {s.originalAiDraft && (
-                          <p className="text-[12px] text-fb-muted line-through">
-                            <span className="no-underline font-semibold">IA sugeriu:</span>{' '}
-                            {s.originalAiDraft}
-                          </p>
-                        )}
-                        <p className="whitespace-pre-wrap text-[13px] text-fb-primary">
-                          {s.sellerReply}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-
-                  {sl.samples.length > 20 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowAllSamples((v) => !v)}
-                      className="text-[13px] font-semibold text-fb-blue-text hover:underline"
-                    >
-                      {showAllSamples
-                        ? 'Mostrar menos'
-                        : `Mostrar todas as ${sl.samples.length} amostras`}
-                    </button>
-                  )}
-                </>
-              )
-            ) : state.messageOrigins.length === 0 ? (
-              <p className="text-[13px] text-fb-secondary-text">
-                Nenhum registro de autoria salvo ainda. Assim que a IA ou você responderem no
-                Marketplace, cada mensagem aparecerá aqui classificada.
-              </p>
-            ) : (
-              <>
-                <div className="divide-y divide-fb-divider-subtle rounded-lg border border-fb-divider-subtle bg-fb-surface-alt overflow-hidden">
-                  {visibleOrigins.map((rec) => (
-                    <div key={rec.id} className="space-y-1 px-3.5 py-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
-                              rec.usedForStyle
-                                ? 'bg-fb-green-soft text-fb-green-text'
-                                : 'bg-fb-amber-soft text-fb-amber-text'
-                            }`}
-                          >
-                            {ORIGIN_AUTHOR_LABELS[rec.author]}
-                          </span>
-                          <span className="text-[11px] text-fb-secondary-text">
-                            {rec.usedForStyle ? 'Usada p/ estudo' : 'Bloqueada p/ estudo'}
-                          </span>
-                          {rec.buyerName && (
-                            <span className="text-[11px] text-fb-muted">· {rec.buyerName}</span>
-                          )}
-                        </div>
-                        <span className="text-[11px] text-fb-muted tabular-nums">
-                          {new Date(rec.timestamp).toLocaleString('pt-BR', {
-                            day: '2-digit',
-                            month: '2-digit',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                      <p className="whitespace-pre-wrap text-[13px] text-fb-primary">
-                        {rec.textPreview}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-
-                {state.messageOrigins.length > 25 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllSamples((v) => !v)}
-                    className="text-[13px] font-semibold text-fb-blue-text hover:underline"
-                  >
-                    {showAllSamples
-                      ? 'Mostrar menos'
-                      : `Mostrar todos os ${state.messageOrigins.length} registros`}
-                  </button>
-                )}
-              </>
-            )}
+        {samplesTab === 'samples' && addingManual && (
+          <div className="space-y-3 rounded-lg border border-fb-divider-subtle bg-fb-surface-alt p-3.5">
+            <Field label="Pergunta do comprador (opcional)">
+              {(id) => (
+                <input
+                  id={id}
+                  type="text"
+                  value={manualBuyer}
+                  onChange={(e) => setManualBuyer(e.target.value)}
+                  placeholder="Ex: Oi, ainda tá disponível? Faz menor valor?"
+                  className="w-full px-3 py-2 text-[13px]"
+                />
+              )}
+            </Field>
+            <Field label="Como você responderia na prática">
+              {(id) => (
+                <textarea
+                  id={id}
+                  rows={2}
+                  value={manualSeller}
+                  onChange={(e) => setManualSeller(e.target.value)}
+                  placeholder="Ex: Opa, tá disponível sim! Esse já tá bem no limite mas se retirar hj consigo ver"
+                  className="w-full px-3 py-2 text-[13px] leading-relaxed"
+                />
+              )}
+            </Field>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={!manualSeller.trim()}
+                onClick={() => void handleAddManualSample()}
+                className="fb-btn-primary px-3.5 py-1.5 text-[13px]"
+              >
+                Salvar amostra
+              </button>
+            </div>
           </div>
         )}
-      </div>
+
+        {samplesTab === 'samples' ? (
+          sl.samples.length === 0 ? (
+            <p className="text-[13px] text-fb-secondary-text">
+              Nenhuma amostra capturada ainda. Abra conversas no Facebook Marketplace Inbox ou
+              clique em "Coletar do Inbox".
+            </p>
+          ) : (
+            <>
+              <div className="divide-y divide-fb-divider-subtle overflow-hidden rounded-lg border border-fb-divider-subtle bg-fb-surface-alt">
+                {visibleSamples.map((s) => (
+                  <div key={s.id} className="space-y-1.5 px-3.5 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge
+                          tone={
+                            s.source === 'review_edit'
+                              ? 'green'
+                              : s.source === 'manual'
+                                ? 'blue'
+                                : 'neutral'
+                          }
+                        >
+                          {SOURCE_LABELS[s.source]}
+                        </Badge>
+                        {s.wasMultiBubble && (
+                          <span className="text-[11px] text-fb-secondary-text">· msgs seguidas</span>
+                        )}
+                        <span className="text-[11px] text-fb-muted tabular-nums">
+                          {new Date(s.capturedAt).toLocaleDateString('pt-BR')}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        title="Excluir amostra"
+                        aria-label="Excluir amostra"
+                        onClick={() => handleDeleteSample(s.id)}
+                        className="fb-icon-circle-danger h-7 w-7 shrink-0"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {s.buyerMessage && (
+                      <p className="text-[12px] text-fb-secondary-text">
+                        <span className="font-semibold text-fb-muted">Comprador:</span>{' '}
+                        {s.buyerMessage}
+                      </p>
+                    )}
+                    {s.originalAiDraft && (
+                      <p className="text-[12px] text-fb-muted line-through">
+                        <span className="font-semibold no-underline">IA sugeriu:</span>{' '}
+                        {s.originalAiDraft}
+                      </p>
+                    )}
+                    <p className="whitespace-pre-wrap text-[13px] text-fb-primary">
+                      {s.sellerReply}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              {sl.samples.length > 20 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllSamples((v) => !v)}
+                  className="text-[13px] font-semibold text-fb-blue-text hover:underline"
+                >
+                  {showAllSamples
+                    ? 'Mostrar menos'
+                    : `Mostrar todas as ${sl.samples.length} amostras`}
+                </button>
+              )}
+            </>
+          )
+        ) : state.messageOrigins.length === 0 ? (
+          <p className="text-[13px] text-fb-secondary-text">
+            Nenhum registro de autoria salvo ainda. Assim que a IA ou você responderem no
+            Marketplace, cada mensagem aparecerá aqui classificada.
+          </p>
+        ) : (
+          <>
+            <div className="divide-y divide-fb-divider-subtle overflow-hidden rounded-lg border border-fb-divider-subtle bg-fb-surface-alt">
+              {visibleOrigins.map((rec) => (
+                <div key={rec.id} className="space-y-1 px-3.5 py-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone={rec.usedForStyle ? 'green' : 'amber'}>
+                        {ORIGIN_AUTHOR_LABELS[rec.author]}
+                      </Badge>
+                      <span className="text-[11px] text-fb-secondary-text">
+                        {rec.usedForStyle ? 'Usada p/ estudo' : 'Bloqueada p/ estudo'}
+                      </span>
+                      {rec.buyerName && (
+                        <span className="text-[11px] text-fb-muted">· {rec.buyerName}</span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-fb-muted tabular-nums">
+                      {new Date(rec.timestamp).toLocaleString('pt-BR', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                  <p className="whitespace-pre-wrap text-[13px] text-fb-primary">
+                    {rec.textPreview}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {state.messageOrigins.length > 25 && (
+              <button
+                type="button"
+                onClick={() => setShowAllSamples((v) => !v)}
+                className="text-[13px] font-semibold text-fb-blue-text hover:underline"
+              >
+                {showAllSamples
+                  ? 'Mostrar menos'
+                  : `Mostrar todos os ${state.messageOrigins.length} registros`}
+              </button>
+            )}
+          </>
+        )}
+      </Collapsible>
     </section>
   );
 }

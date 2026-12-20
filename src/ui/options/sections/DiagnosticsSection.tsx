@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronDown, Play, RotateCcw, ScanSearch } from 'lucide-react';
+import { ArrowUpRight, Play, RotateCcw, ScanSearch } from 'lucide-react';
 import { useState } from 'react';
 import type { DiagnosticsResponseData } from '../../../shared/messages';
 import type {
@@ -6,7 +6,16 @@ import type {
   SelectorDiagnosticsResult,
   SelectorOverrides,
 } from '../../../shared/types';
-import { Field, Notice, StatusDot, Toggle } from '../../components/Primitives';
+import {
+  Badge,
+  CardHeader,
+  Collapsible,
+  Field,
+  Notice,
+  SectionHeader,
+  StatusDot,
+  Toggle,
+} from '../../components/Primitives';
 import { sendRuntimeMessage } from '../../hooks/useExtensionState';
 
 interface DiagnosticsSectionProps {
@@ -58,6 +67,7 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
   const [forceInfo, setForceInfo] = useState<string | null>(null);
   const [diag, setDiag] = useState<SelectorDiagnosticsResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [overridesOpen, setOverridesOpen] = useState(false);
 
   const now = Date.now();
   const pausedThreads = Object.values(state.threadStates).filter(
@@ -95,12 +105,7 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
 
   return (
     <section className="space-y-5">
-      <header className="space-y-1">
-        <h2 className="text-[20px] font-bold tracking-tight text-fb-primary">Diagnóstico</h2>
-        <p className="text-[13px] text-fb-secondary-text">
-          Verifique a leitura da aba aberta do Facebook Marketplace.
-        </p>
-      </header>
+      <SectionHeader title="Diagnóstico" />
 
       {/* Ações principais */}
       <div className="fb-card space-y-4 p-5">
@@ -149,10 +154,10 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
         {diag && (
           <div className="space-y-4 border-t border-fb-divider-subtle pt-4 text-[13px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="truncate font-mono text-[11.5px] text-fb-secondary-text">
+              <span className="truncate font-mono text-[12px] text-fb-secondary-text">
                 {diag.url}
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-fb-surface-alt px-2.5 py-1 text-[12px] font-semibold text-fb-primary border border-fb-divider-subtle">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-fb-divider-subtle bg-fb-surface-alt px-2.5 py-1 text-[12px] font-semibold text-fb-primary">
                 <StatusDot tone={diag.isMarketplace ? 'success' : 'danger'} />
                 {diag.isMarketplace
                   ? `Marketplace (${diag.marketplaceSignal})`
@@ -176,20 +181,14 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
                     <div className="space-y-1.5 border-t border-fb-divider-subtle pt-2">
                       {diag.snapshotPreview.recentMessages.map((m, i) => (
                         <div key={i} className="flex items-baseline gap-2 text-[12px]">
-                          <span
-                            className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
-                              m.role === 'buyer'
-                                ? 'bg-fb-secondary text-fb-primary'
-                                : 'bg-fb-active text-fb-blue-text'
-                            }`}
-                          >
+                          <Badge tone={m.role === 'buyer' ? 'neutral' : 'blue'} mono>
                             {m.role === 'buyer' ? 'COMP' : 'VOCÊ'}
-                          </span>
+                          </Badge>
                           <span className="min-w-0 flex-1 truncate text-fb-secondary-text">
                             {m.text}
                           </span>
                           {m.roleReason && (
-                            <span className="shrink-0 font-mono text-[10.5px] text-fb-muted">
+                            <span className="shrink-0 font-mono text-[11px] text-fb-muted">
                               {m.roleReason}
                             </span>
                           )}
@@ -214,9 +213,9 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
                       )}
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-full bg-fb-secondary px-2 py-0.5 font-mono text-[11px] font-semibold text-fb-secondary-text tabular-nums">
+                  <Badge tone="neutral" mono>
                     {item.count}
-                  </span>
+                  </Badge>
                 </div>
               ))}
             </div>
@@ -227,14 +226,7 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
       {/* Conversas com IA desligada ou pausada */}
       {pausedThreads.length > 0 && (
         <div className="fb-card space-y-3 p-5">
-          <div className="space-y-0.5">
-            <h3 className="text-[15px] font-bold text-fb-primary">
-              Conversas com IA desligada ou pausada
-            </h3>
-            <p className="text-[12.5px] text-fb-secondary-text">
-              Você também pode ligar ou desligar direto no botão flutuante de cada conversa no Facebook.
-            </p>
-          </div>
+          <CardHeader title="Conversas com IA desligada ou pausada" />
           <div className="divide-y divide-fb-divider-subtle">
             {pausedThreads.map((ts) => {
               const displayName = ts.buyerName
@@ -286,42 +278,42 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
       )}
 
       {/* Seletores CSS avançados */}
-      <details className="fb-card group overflow-hidden">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-3.5 text-[14px] font-semibold text-fb-primary transition hover:bg-fb-hover">
-          <span>
-            Seletores CSS avançados
-            {overridesCount > 0 && (
-              <span className="ml-2 rounded-full bg-fb-active px-2 py-0.5 text-[11px] font-semibold text-fb-blue-text tabular-nums">
-                {overridesCount} ativo{overridesCount > 1 ? 's' : ''}
-              </span>
-            )}
-          </span>
-          <ChevronDown className="h-4 w-4 text-fb-secondary-text transition-transform group-open:rotate-180" />
-        </summary>
+      <Collapsible
+        title="Seletores CSS avançados"
+        badge={
+          overridesCount > 0 ? (
+            <Badge tone="blue">
+              {overridesCount} ativo{overridesCount > 1 ? 's' : ''}
+            </Badge>
+          ) : undefined
+        }
+        open={overridesOpen}
+        onToggle={() => setOverridesOpen((v) => !v)}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[12px] text-fb-secondary-text">
+            Preencha apenas se o Facebook alterar a estrutura da página.
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              void mutate((draft) => {
+                draft.selectorOverrides = {};
+              })
+            }
+            className="fb-btn-secondary shrink-0 px-2.5 py-1 text-[12px]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Restaurar
+          </button>
+        </div>
 
-        <div className="space-y-4 border-t border-fb-divider-subtle px-5 py-4">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[12.5px] text-fb-secondary-text">
-              Preencha apenas se o Facebook alterar a estrutura da página.
-            </p>
-            <button
-              type="button"
-              onClick={() =>
-                void mutate((draft) => {
-                  draft.selectorOverrides = {};
-                })
-              }
-              className="fb-btn-secondary shrink-0 px-2.5 py-1 text-[12px]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Restaurar
-            </button>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            {OVERRIDE_FIELDS.map((field) => (
-              <Field key={field.key} label={field.label}>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {OVERRIDE_FIELDS.map((field) => (
+            <Field key={field.key} label={field.label}>
+              {(id) => (
                 <input
+                  id={id}
                   type="text"
                   value={state.selectorOverrides[field.key] ?? ''}
                   onChange={(e) => {
@@ -337,11 +329,11 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
                   placeholder={field.placeholder}
                   className="w-full px-3 py-2 font-mono text-[12px]"
                 />
-              </Field>
-            ))}
-          </div>
+              )}
+            </Field>
+          ))}
         </div>
-      </details>
+      </Collapsible>
     </section>
   );
 }

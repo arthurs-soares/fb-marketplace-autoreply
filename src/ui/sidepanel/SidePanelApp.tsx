@@ -4,20 +4,24 @@ import {
   ExternalLink,
   MessageSquare,
   Play,
+  ScrollText,
   Send,
   Settings,
   Trash2,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, useState } from 'react';
 import { hasMeaningfulStyleProfile } from '../../core/ai/styleAnalyzer';
+import { splitDraftIntoBubbles } from '../../core/decisionGuard';
 import type { PlaygroundResponseData } from '../../shared/messages';
 import type { ProductItem, ReviewQueueItem } from '../../shared/types';
 import { AICoachChat } from '../components/AICoachChat';
 import {
+  Badge,
   EmptyState,
   FacebookBrandMark,
   Field,
+  FilterChip,
   Notice,
   Select,
   StatusDot,
@@ -227,25 +231,43 @@ export function SidePanelApp() {
     return log.type === 'error' || log.level === 'error';
   });
 
+  const SIDE_TABS: Array<{ id: SideTab; label: string; badge?: number }> = [
+    { id: 'review', label: 'Revisão', badge: pendingItems.length },
+    { id: 'chat', label: 'Chat' },
+    { id: 'logs', label: 'Logs' },
+    { id: 'playground', label: 'Testar' },
+  ];
+
+  const handleTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % SIDE_TABS.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + SIDE_TABS.length) % SIDE_TABS.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = SIDE_TABS.length - 1;
+    if (nextIdx >= 0) {
+      e.preventDefault();
+      const target = SIDE_TABS[nextIdx];
+      if (target) setTab(target.id);
+      const buttons = e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+      buttons?.[nextIdx]?.focus();
+    }
+  };
+
   return (
-    <div
-      className={`flex flex-col bg-fb-bg text-fb-primary ${
-        tab === 'chat' ? 'h-screen overflow-hidden' : 'min-h-screen'
-      }`}
-    >
+    <div className="flex h-screen flex-col overflow-hidden bg-fb-bg text-fb-primary">
       {/* Header fixo estilo Facebook */}
-      <header className="sticky top-0 z-10 bg-fb-surface shadow-fb-topbar">
+      <header className="shrink-0 z-10 bg-fb-surface shadow-fb-topbar">
         <div className="flex items-center justify-between gap-2 px-3.5 pt-3 pb-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex min-w-0 items-center gap-2.5">
             <FacebookBrandMark
               size="sm"
               statusTone={state.rules.enabled ? 'success' : 'neutral'}
               pulse={state.rules.enabled && state.watchdog.contentScriptAlive}
             />
             <div className="min-w-0">
-              <div className="truncate text-[14px] font-bold leading-tight text-fb-primary">
+              <h1 className="truncate text-[14px] font-bold leading-tight text-fb-primary">
                 AutoReply
-              </div>
+              </h1>
               <div className="text-[11px] text-fb-secondary-text">
                 {state.rules.enabled
                   ? state.rules.mode === 'draft_only'
@@ -261,7 +283,7 @@ export function SidePanelApp() {
             onClick={() => chrome.runtime.openOptionsPage()}
             title="Configurações"
             aria-label="Abrir configurações"
-            className="fb-icon-circle h-8 w-8"
+            className="fb-icon-circle h-8 w-8 shrink-0"
           >
             <Settings className="h-4 w-4" />
           </button>
@@ -273,33 +295,28 @@ export function SidePanelApp() {
           aria-label="Abas do painel lateral"
           className="flex items-center gap-1 border-t border-fb-divider-subtle px-2 pt-1"
         >
-          {(
-            [
-              { id: 'review', label: 'Revisão', badge: pendingItems.length },
-              { id: 'chat', label: 'Chat' },
-              { id: 'logs', label: 'Logs' },
-              { id: 'playground', label: 'Testar' },
-            ] as Array<{ id: SideTab; label: string; badge?: number }>
-          ).map((item) => {
+          {SIDE_TABS.map((item, idx) => {
             const active = tab === item.id;
             return (
               <button
                 key={item.id}
+                id={`side-tab-${item.id}`}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-controls={`side-panel-${item.id}`}
+                tabIndex={active ? 0 : -1}
                 onClick={() => setTab(item.id)}
-                className={`relative flex flex-1 items-center justify-center gap-1.5 rounded-t-md px-2 py-2.5 text-[12.5px] font-semibold transition ${
+                onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                className={`relative flex flex-1 items-center justify-center gap-1.5 rounded-t-md px-1.5 py-2.5 text-[12px] font-semibold transition ${
                   active
                     ? 'text-fb-blue-text'
                     : 'text-fb-secondary-text hover:bg-fb-hover hover:text-fb-primary'
                 }`}
               >
-                <span>{item.label}</span>
+                <span className="truncate">{item.label}</span>
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="rounded-full bg-fb-red px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
-                    {item.badge}
-                  </span>
+                  <Badge tone="counter">{item.badge}</Badge>
                 )}
                 {active && (
                   <span className="absolute right-1 bottom-0 left-1 h-[3px] rounded-t-full bg-fb-blue" />
@@ -311,7 +328,7 @@ export function SidePanelApp() {
       </header>
 
       {feedback && (
-        <div className="px-3.5 pt-3">
+        <div className="shrink-0 px-3.5 pt-3">
           <Notice
             tone={feedback.type === 'ok' ? 'success' : 'error'}
             onDismiss={() => setFeedback(null)}
@@ -323,7 +340,12 @@ export function SidePanelApp() {
 
       {/* TAB 1: REVIEW QUEUE */}
       {tab === 'review' && (
-        <main className="flex-1 p-3.5 space-y-3">
+        <main
+          id="side-panel-review"
+          role="tabpanel"
+          aria-labelledby="side-tab-review"
+          className="fb-scroll-gutter min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5"
+        >
           {pendingItems.length === 0 ? (
             <EmptyState
               icon={<Check className="h-6 w-6 text-fb-green stroke-[2]" />}
@@ -337,40 +359,32 @@ export function SidePanelApp() {
                 !threadState?.aiDisabled &&
                 Boolean(threadState?.humanPausedUntil && threadState.humanPausedUntil > Date.now());
               const isThreadAiOn = !threadState?.aiDisabled && !isHumanPaused;
+              const draftText = getDraftText(item);
+              const draftBubbleCount =
+                state.styleLearning.splitMessagesMode !== 'never'
+                  ? splitDraftIntoBubbles(draftText, true).length
+                  : 1;
 
               return (
                 <article key={item.id} className="fb-card space-y-3 p-3.5">
-                  {/* Cabeçalho estilo conversa do Marketplace */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-fb-active text-[12px] font-bold text-fb-blue-text">
-                        {getInitials(item.buyerName)}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-[13.5px] font-bold text-fb-primary">
+                  {/* Cabeçalho estilo conversa do Marketplace (enquadramento seguro em 320px) */}
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-fb-active text-[12px] font-bold text-fb-blue-text">
+                          {getInitials(item.buyerName)}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate text-[13px] font-bold text-fb-primary">
                             {item.buyerName}
-                          </span>
-                          <span className="shrink-0 rounded-full bg-fb-secondary px-1.5 py-0.5 text-[10px] font-semibold text-fb-secondary-text tabular-nums">
-                            {Math.round(item.confidence * 100)}%
-                          </span>
-                          {!item.matchedProductId && (
-                            <span className="shrink-0 rounded-full bg-fb-amber-soft px-1.5 py-0.5 text-[10px] font-semibold text-fb-amber-text">
-                              Sem cadastro
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-0.5 truncate text-[12px] text-fb-secondary-text">
-                          {item.listingTitle}
+                          </div>
+                          <div className="truncate text-[12px] text-fb-secondary-text">
+                            {item.listingTitle}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex shrink-0 flex-col items-end gap-1.5">
-                      <span className="text-[11px] text-fb-secondary-text tabular-nums">
-                        {formatTime(item.createdAt)}
-                      </span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
                         <span
                           className={`text-[11px] font-semibold ${
                             threadState?.aiDisabled
@@ -384,7 +398,7 @@ export function SidePanelApp() {
                             ? 'IA off'
                             : isHumanPaused
                               ? 'Pausada'
-                              : 'IA ativa'}
+                              : 'IA'}
                         </span>
                         <Toggle
                           size="sm"
@@ -398,6 +412,14 @@ export function SidePanelApp() {
                           }
                         />
                       </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone="neutral">{Math.round(item.confidence * 100)}% confiança</Badge>
+                      {!item.matchedProductId && <Badge tone="amber">Sem cadastro</Badge>}
+                      <span className="ml-auto text-[11px] text-fb-secondary-text tabular-nums">
+                        {formatTime(item.createdAt)}
+                      </span>
                     </div>
                   </div>
 
@@ -418,30 +440,19 @@ export function SidePanelApp() {
                   <div className="space-y-1">
                     <textarea
                       rows={3}
-                      value={getDraftText(item)}
+                      value={draftText}
                       onChange={(e) =>
                         setDraftEdits((prev) => ({ ...prev, [item.id]: e.target.value }))
                       }
                       placeholder="Escreva ou ajuste a resposta..."
                       className="w-full resize-y px-3 py-2 text-[13px] leading-snug"
                     />
-                    {state.styleLearning.splitMessagesMode !== 'never' &&
-                      getDraftText(item)
-                        .split(/\n\s*\n+/)
-                        .map((p) => p.trim())
-                        .filter(Boolean).length > 1 && (
-                        <p className="text-[11px] text-fb-secondary-text">
-                          Será enviado em{' '}
-                          {Math.min(
-                            3,
-                            getDraftText(item)
-                              .split(/\n\s*\n+/)
-                              .map((p) => p.trim())
-                              .filter(Boolean).length
-                          )}{' '}
-                          mensagens separadas (linha em branco divide bolhas).
-                        </p>
-                      )}
+                    {draftBubbleCount > 1 && (
+                      <p className="text-[11px] text-fb-secondary-text">
+                        Será enviado em {draftBubbleCount} mensagens separadas (linha em branco
+                        divide bolhas).
+                      </p>
+                    )}
                   </div>
 
                   {/* Ações */}
@@ -510,7 +521,7 @@ export function SidePanelApp() {
                         title="Descartar"
                         aria-label={`Descartar revisão de ${item.buyerName}`}
                         onClick={() => void handleDismiss(item.id)}
-                        className="fb-icon-circle h-8 w-8 hover:!bg-fb-red-soft hover:!text-fb-red-text"
+                        className="fb-icon-circle-danger h-8 w-8"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -525,19 +536,31 @@ export function SidePanelApp() {
 
       {/* TAB 2: AI COACH CHAT */}
       {tab === 'chat' && (
-        <AICoachChat
-          state={state}
-          variant="sidepanel"
-          prefillText={chatPrefill}
-          onConsumePrefill={() => setChatPrefill(undefined)}
-        />
+        <div
+          id="side-panel-chat"
+          role="tabpanel"
+          aria-labelledby="side-tab-chat"
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <AICoachChat
+            state={state}
+            variant="sidepanel"
+            prefillText={chatPrefill}
+            onConsumePrefill={() => setChatPrefill(undefined)}
+          />
+        </div>
       )}
 
       {/* TAB 3: ACTIVITY LOGS */}
       {tab === 'logs' && (
-        <main className="flex-1 p-3.5 space-y-3">
+        <main
+          id="side-panel-logs"
+          role="tabpanel"
+          aria-labelledby="side-tab-logs"
+          className="fb-scroll-gutter min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5"
+        >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] font-semibold text-fb-secondary-text tabular-nums">
+            <span className="text-[12px] font-semibold text-fb-secondary-text tabular-nums">
               {visibleLogs.length} {visibleLogs.length === 1 ? 'evento' : 'eventos'}
             </span>
 
@@ -559,7 +582,7 @@ export function SidePanelApp() {
                   title="Limpar logs"
                   aria-label="Limpar todos os logs de atividade"
                   onClick={() => sendRuntimeMessage({ type: 'CLEAR_LOGS' })}
-                  className="fb-icon-circle h-8 w-8 hover:!bg-fb-red-soft hover:!text-fb-red-text"
+                  className="fb-icon-circle-danger h-8 w-8"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -578,24 +601,19 @@ export function SidePanelApp() {
                 ['errors', 'Erros'],
               ] as Array<[LogFilter, string]>
             ).map(([key, label]) => (
-              <button
+              <FilterChip
                 key={key}
-                type="button"
+                active={logFilter === key}
                 onClick={() => setLogFilter(key)}
-                className={`rounded-full px-3 py-1 text-[12px] font-semibold transition ${
-                  logFilter === key
-                    ? 'bg-fb-active text-fb-blue-text'
-                    : 'bg-fb-secondary text-fb-primary hover:bg-fb-secondary-hover'
-                }`}
               >
                 {label}
-              </button>
+              </FilterChip>
             ))}
           </div>
 
           {visibleLogs.length === 0 ? (
             <EmptyState
-              icon={<span className="font-mono text-lg">—</span>}
+              icon={<ScrollText className="h-5 w-5" />}
               title="Sem registros"
               description="Nenhuma atividade corresponde ao filtro selecionado."
             />
@@ -628,7 +646,7 @@ export function SidePanelApp() {
                         {log.detail}
                       </p>
                     )}
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10.5px] text-fb-muted tabular-nums">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-fb-muted tabular-nums">
                       <span>{LOG_TYPE_LABELS[log.type] ?? log.type}</span>
                       {log.model && <span>· {log.model}</span>}
                       {log.latencyMs ? <span>· {log.latencyMs}ms</span> : null}
@@ -644,52 +662,69 @@ export function SidePanelApp() {
 
       {/* TAB 4: PLAYGROUND */}
       {tab === 'playground' && (
-        <main className="flex-1 p-3.5 space-y-3.5">
+        <main
+          id="side-panel-playground"
+          role="tabpanel"
+          aria-labelledby="side-tab-playground"
+          className="fb-scroll-gutter min-h-0 flex-1 space-y-3.5 overflow-y-auto p-3.5"
+        >
           <div className="fb-card space-y-3 p-3.5">
-            <p className="text-[12.5px] text-fb-secondary-text">
+            <p className="text-[12px] leading-snug text-fb-secondary-text">
               Simule uma mensagem usando seu perfil e catálogo sem interagir com o Facebook.
             </p>
 
             <Field label="Produto">
-              <Select
-                value={pgProductId}
-                onChange={(next) => setPgProductId(next)}
-                options={[
-                  { value: '__unlisted__', label: 'Não cadastrado (Perfil Global)' },
-                  ...state.products.map((p) => ({ value: p.id, label: p.title })),
-                ]}
-              />
+              {(id) => (
+                <Select
+                  id={id}
+                  value={pgProductId}
+                  onChange={(next) => setPgProductId(next)}
+                  options={[
+                    { value: '__unlisted__', label: 'Não cadastrado (Perfil Global)' },
+                    ...state.products.map((p) => ({ value: p.id, label: p.title })),
+                  ]}
+                />
+              )}
             </Field>
 
             {pgProductId === '__unlisted__' && (
               <div className="grid grid-cols-3 gap-2">
                 <Field label="Título do anúncio" className="col-span-2">
-                  <input
-                    type="text"
-                    value={pgListingTitle}
-                    onChange={(e) => setPgListingTitle(e.target.value)}
-                    className="w-full px-3 py-2 text-[13px]"
-                  />
+                  {(id) => (
+                    <input
+                      id={id}
+                      type="text"
+                      value={pgListingTitle}
+                      onChange={(e) => setPgListingTitle(e.target.value)}
+                      className="w-full px-3 py-2 text-[13px]"
+                    />
+                  )}
                 </Field>
                 <Field label="Preço">
-                  <input
-                    type="text"
-                    value={pgPriceText}
-                    onChange={(e) => setPgPriceText(e.target.value)}
-                    className="w-full px-3 py-2 text-[13px]"
-                  />
+                  {(id) => (
+                    <input
+                      id={id}
+                      type="text"
+                      value={pgPriceText}
+                      onChange={(e) => setPgPriceText(e.target.value)}
+                      className="w-full px-3 py-2 text-[13px]"
+                    />
+                  )}
                 </Field>
               </div>
             )}
 
             <Field label="Mensagem do comprador">
-              <textarea
-                rows={3}
-                value={pgBuyerMessage}
-                onChange={(e) => setPgBuyerMessage(e.target.value)}
-                placeholder="Oi, ainda está disponível?"
-                className="w-full px-3 py-2 text-[13px] leading-snug"
-              />
+              {(id) => (
+                <textarea
+                  id={id}
+                  rows={3}
+                  value={pgBuyerMessage}
+                  onChange={(e) => setPgBuyerMessage(e.target.value)}
+                  placeholder="Oi, ainda está disponível?"
+                  className="w-full px-3 py-2 text-[13px] leading-snug"
+                />
+              )}
             </Field>
 
             {hasLearnedStyle && (
@@ -699,7 +734,6 @@ export function SidePanelApp() {
                   checked={pgUseStyle}
                   onChange={setPgUseStyle}
                   label="Usar meu estilo aprendido"
-                  description="Desmarque para comparar com o estilo padrão."
                 />
               </div>
             )}

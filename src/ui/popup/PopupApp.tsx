@@ -3,9 +3,11 @@ import { useState } from 'react';
 import { getActiveModelName, isProviderConfigured } from '../../core/ai/provider';
 import { appendLog } from '../../shared/storage';
 import {
+  Badge,
   FacebookBrandMark,
   Notice,
   SegmentedControl,
+  Skeleton,
   StatusDot,
   Toggle,
 } from '../components/Primitives';
@@ -59,8 +61,56 @@ export function PopupApp() {
 
   if (loading) {
     return (
-      <div className="flex h-60 w-[360px] items-center justify-center bg-fb-bg text-[13px] text-fb-secondary-text">
-        Carregando...
+      <div
+        role="status"
+        aria-label="Carregando extensão"
+        className="w-[360px] bg-fb-bg text-fb-primary"
+      >
+        <div className="flex items-center justify-between gap-3 bg-fb-surface px-4 py-3 shadow-fb-topbar">
+          <div className="flex items-center gap-2.5">
+            <Skeleton className="h-9 w-9 rounded-lg" />
+            <div className="space-y-1.5">
+              <Skeleton className="h-3.5 w-36" />
+              <Skeleton className="h-2.5 w-24" />
+            </div>
+          </div>
+          <Skeleton className="h-6 w-11 rounded-full" />
+        </div>
+        <div className="space-y-3 p-3.5">
+          <div className="fb-card p-2">
+            <Skeleton className="h-8 w-full rounded-md" />
+          </div>
+          <div className="fb-card space-y-3 p-3.5">
+            <div className="flex items-center gap-2.5">
+              <Skeleton className="h-9 w-9 rounded-full" />
+              <div className="flex-1 space-y-1.5">
+                <Skeleton className="h-3 w-28" />
+                <Skeleton className="h-2.5 w-36" />
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <Skeleton className="h-9 w-9 rounded-full" />
+              <div className="flex-1 space-y-1.5">
+                <Skeleton className="h-3 w-24" />
+                <Skeleton className="h-2.5 w-32" />
+              </div>
+            </div>
+          </div>
+          <div className="fb-card grid grid-cols-2 divide-x divide-fb-divider-subtle">
+            <div className="space-y-1.5 px-3.5 py-3">
+              <Skeleton className="h-3 w-20" />
+              <Skeleton className="h-6 w-10" />
+            </div>
+            <div className="space-y-1.5 px-3.5 py-3">
+              <Skeleton className="h-3 w-16" />
+              <Skeleton className="h-6 w-10" />
+            </div>
+          </div>
+          <div className="flex items-center gap-2 pt-0.5">
+            <Skeleton className="h-9 flex-1 rounded-md" />
+            <Skeleton className="h-9 w-24 rounded-md" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -101,6 +151,7 @@ export function PopupApp() {
         {/* Seletor de modo */}
         <div className="fb-card p-2">
           <SegmentedControl
+            ariaLabel="Modo de operação"
             value={state.rules.mode}
             onChange={(v) => void setMode(v)}
             options={[
@@ -208,15 +259,11 @@ export function PopupApp() {
           >
             <div className="flex items-center justify-between gap-1">
               <span className="text-[12px] font-medium text-fb-secondary-text">Pendentes</span>
-              {pendingReviews > 0 && (
-                <span className="rounded-full bg-fb-red px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
-                  {pendingReviews}
-                </span>
-              )}
+              {pendingReviews > 0 && <Badge tone="counter">{pendingReviews}</Badge>}
             </div>
             <div
-              className={`mt-0.5 text-[22px] font-bold tracking-tight tabular-nums ${
-                pendingReviews > 0 ? 'text-fb-red' : 'text-fb-primary'
+              className={`mt-0.5 text-[22px] font-bold tracking-[-0.02em] tabular-nums ${
+                pendingReviews > 0 ? 'text-fb-red-text' : 'text-fb-primary'
               }`}
             >
               {pendingReviews}

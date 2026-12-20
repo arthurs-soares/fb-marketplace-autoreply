@@ -2,19 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createDefaultState } from '../../shared/defaults';
 import type { ExtensionMessage, MessageResponse } from '../../shared/messages';
 import { loadState, subscribeState, updateState } from '../../shared/storage';
-import type { ExtensionStorageState, UiTheme } from '../../shared/types';
+import type { ExtensionStorageState } from '../../shared/types';
 
-function applyResolvedTheme(theme: UiTheme): void {
-  if (typeof document === 'undefined') return;
-  const resolved =
-    theme === 'system'
-      ? typeof window !== 'undefined' &&
-        window.matchMedia?.('(prefers-color-scheme: dark)').matches
-        ? 'dark'
-        : 'light'
-      : theme;
-  document.documentElement.dataset.theme = resolved;
-}
+import { applyResolvedTheme } from '../utils/theme';
 
 export async function sendRuntimeMessage<T = unknown>(
   message: ExtensionMessage

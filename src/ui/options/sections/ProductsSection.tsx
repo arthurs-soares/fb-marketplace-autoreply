@@ -1,5 +1,4 @@
 import {
-  ChevronDown,
   Download,
   ExternalLink,
   FileText,
@@ -30,14 +29,43 @@ import type {
   ProductItem,
   ProductStatus,
 } from '../../../shared/types';
-import { EmptyState, Field, Notice, Select, StatusDot } from '../../components/Primitives';
+import {
+  Collapsible,
+  EmptyState,
+  Field,
+  Notice,
+  ProgressBar,
+  SectionHeader,
+  Select,
+  StatusDot,
+} from '../../components/Primitives';
 import { sendRuntimeMessage } from '../../hooks/useExtensionState';
+
+function PdfTextPreview({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible
+      compact
+      title="Ver texto extraído"
+      open={open}
+      onToggle={() => setOpen((v) => !v)}
+    >
+      <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-fb-divider-subtle bg-fb-surface p-2.5 font-sans text-[12px] leading-relaxed text-fb-secondary-text">
+        {text}
+      </pre>
+    </Collapsible>
+  );
+}
 
 interface ProductsSectionProps {
   state: ExtensionStorageState;
   mutate: (
     updater: (draft: ExtensionStorageState) => ExtensionStorageState | void
   ) => Promise<ExtensionStorageState>;
+  commitMutate?: (
+    updater: (draft: ExtensionStorageState) => ExtensionStorageState | void
+  ) => Promise<ExtensionStorageState>;
+  hasUnsavedChanges?: boolean;
 }
 
 function createEmptyProduct(): ProductItem {
@@ -135,7 +163,13 @@ function findMatchingProductIndex(
   });
 }
 
-export function ProductsSection({ state, mutate }: ProductsSectionProps) {
+export function ProductsSection({
+  state,
+  mutate,
+  commitMutate,
+  hasUnsavedChanges = false,
+}: ProductsSectionProps) {
+  const persistMutate = commitMutate ?? mutate;
   const [selectedId, setSelectedId] = useState<string | null>(state.products[0]?.id ?? null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'warning' | 'err'; text: string } | null>(
     null
@@ -199,9 +233,16 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
   };
 
   const handleImportJson = async (file: File) => {
+    if (hasUnsavedChanges) {
+      setFeedback({
+        type: 'warning',
+        text: 'Salve ou descarte as alterações pendentes em Produtos antes de importar JSON.',
+      });
+      return;
+    }
     try {
       const text = await file.text();
-      await mutate((draft) => parseBackupJson(text, draft));
+      await persistMutate((draft) => parseBackupJson(text, draft));
       setFeedback({ type: 'ok', text: 'Backup importado.' });
     } catch (err) {
       setFeedback({
@@ -212,6 +253,13 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
   };
 
   const handleBatchImportPdfs = async (files: FileList) => {
+    if (hasUnsavedChanges) {
+      setFeedback({
+        type: 'warning',
+        text: 'Salve ou descarte as alterações pendentes em Produtos antes de importar PDFs.',
+      });
+      return;
+    }
     const list = Array.from(files);
     if (list.length === 0) return;
 
@@ -236,7 +284,7 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
 
     const touchedIds: string[] = [];
     if (parsedList.length > 0) {
-      await mutate((draft) => {
+      await persistMutate((draft) => {
         for (const parsed of parsedList) {
           if (parsed.pendingChecks.length > 0) pendingChecksCount++;
           const idx = findMatchingProductIndex(
@@ -348,7 +396,7 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
   };
 
   const handleDismissSyncSummary = () => {
-    void mutate((draft) => {
+    void persistMutate((draft) => {
       draft.listingSync.phase = 'idle';
       draft.listingSync.lastError = null;
       draft.listingSync.lastFinishedAt = undefined;
@@ -356,6 +404,13 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
   };
 
   const handleStudyProduct = async (productId: string) => {
+    if (hasUnsavedChanges) {
+      setFeedback({
+        type: 'warning',
+        text: 'Salve as alterações antes de estudar este produto com IA.',
+      });
+      return;
+    }
     setStudyingId(productId);
     setStudyProgress('Estudando produto com IA...');
     setFeedback(null);
@@ -377,6 +432,13 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
   };
 
   const handleAttachPdfToProduct = async (productId: string, files: FileList) => {
+    if (hasUnsavedChanges) {
+      setFeedback({
+        type: 'warning',
+        text: 'Salve ou descarte as alterações pendentes em Produtos antes de anexar PDF.',
+      });
+      return;
+    }
     const list = Array.from(files);
     if (list.length === 0) return;
 
@@ -389,7 +451,7 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
         parsedList.push(await importPdfFile(file));
       }
 
-      await mutate((draft) => {
+      await persistMutate((draft) => {
         const target = draft.products.find((p) => p.id === productId);
         if (!target) return;
 
@@ -439,120 +501,95 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
 
   return (
     <section className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h2 className="text-[20px] font-bold tracking-tight text-fb-primary">Produtos</h2>
-          <p className="text-[13px] text-fb-secondary-text">
-            Selecione seus anúncios direto no Facebook, importe PDFs ou cadastre manualmente para dar contexto à IA.
-          </p>
-        </div>
+      <SectionHeader
+        title="Produtos"
+        actions={
+          <>
+            {listingSync.running ? (
+              <button
+                type="button"
+                onClick={() => void handleStopListingsSync()}
+                className="fb-btn-warning-tint px-3 py-2 text-[13px]"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+                Cancelar importação
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={importingPdf || studyingId !== null || openingPicker}
+                onClick={() => void handleOpenListingPicker()}
+                title="Abre seus anúncios no Facebook Marketplace com checkboxes em cada card para escolher quais importar"
+                className="fb-btn-tint px-3 py-2 text-[13px]"
+              >
+                <Store className="h-4 w-4" />
+                {openingPicker ? 'Abrindo Facebook...' : 'Selecionar no Facebook'}
+              </button>
+            )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          {listingSync.running ? (
             <button
               type="button"
-              onClick={() => void handleStopListingsSync()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-fb-amber-soft px-3 py-2 text-[13px] font-semibold text-fb-amber-text transition hover:brightness-95"
+              disabled={importingPdf || listingSync.running}
+              onClick={() => pdfBatchInputRef.current?.click()}
+              className="fb-btn-secondary px-3 py-2 text-[13px]"
             >
-              <Square className="h-3.5 w-3.5 fill-current" />
-              Cancelar importação
+              <FileText className="h-4 w-4" />
+              {importingPdf ? 'Lendo PDF...' : studyProgress ?? 'Importar PDF'}
             </button>
-          ) : (
+            <input
+              ref={pdfBatchInputRef}
+              type="file"
+              accept=".pdf,application/pdf"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) void handleBatchImportPdfs(e.target.files);
+                e.target.value = '';
+              }}
+            />
+
             <button
               type="button"
-              disabled={importingPdf || studyingId !== null || openingPicker}
-              onClick={() => void handleOpenListingPicker()}
-              title="Abre seus anúncios no Facebook Marketplace com checkboxes em cada card para escolher quais importar"
-              className="fb-btn-tint px-3 py-2 text-[13px]"
+              onClick={() => void handleAdd()}
+              className="fb-btn-primary px-3.5 py-2 text-[13px]"
             >
-              <Store className="h-4 w-4" />
-              {openingPicker ? 'Abrindo Facebook...' : 'Selecionar no Facebook'}
+              <Plus className="h-4 w-4" />
+              Novo
             </button>
-          )}
 
-          <button
-            type="button"
-            disabled={importingPdf || listingSync.running}
-            onClick={() => pdfBatchInputRef.current?.click()}
-            className="fb-btn-secondary px-3 py-2 text-[13px]"
-          >
-            <FileText className="h-4 w-4" />
-            {importingPdf ? 'Lendo PDF...' : studyProgress ?? 'Importar PDF'}
-          </button>
-          <input
-            ref={pdfBatchInputRef}
-            type="file"
-            accept=".pdf,application/pdf"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              if (e.target.files) void handleBatchImportPdfs(e.target.files);
-              e.target.value = '';
-            }}
-          />
-
-          <button
-            type="button"
-            title="Exportar JSON"
-            onClick={handleExport}
-            className="fb-btn-secondary px-3 py-2 text-[13px]"
-          >
-            <Download className="h-4 w-4" />
-            Exportar
-          </button>
-
-          <button
-            type="button"
-            title="Importar JSON"
-            onClick={() => jsonInputRef.current?.click()}
-            className="fb-btn-secondary px-3 py-2 text-[13px]"
-          >
-            <Upload className="h-4 w-4" />
-            JSON
-          </button>
-          <input
-            ref={jsonInputRef}
-            type="file"
-            accept="application/json"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void handleImportJson(file);
-              e.target.value = '';
-            }}
-          />
-
-          <button
-            type="button"
-            onClick={() => void handleAdd()}
-            className="fb-btn-primary px-3.5 py-2 text-[13px]"
-          >
-            <Plus className="h-4 w-4" />
-            Novo
-          </button>
-        </div>
-      </header>
+            <input
+              ref={jsonInputRef}
+              type="file"
+              accept="application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handleImportJson(file);
+                e.target.value = '';
+              }}
+            />
+          </>
+        }
+      />
 
       {listingSync.running && (
         <div className="fb-card space-y-2.5 border-fb-blue/30 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
               <StatusDot tone="success" pulse />
               <span className="truncate text-[13px] font-bold text-fb-primary">
                 {formatSyncPhaseLabel(listingSync)}
               </span>
             </div>
-            <span className="font-mono text-[12px] font-semibold text-fb-blue-text tabular-nums">
+            <span className="text-[13px] font-semibold text-fb-blue-text tabular-nums">
               {computeSyncProgressPct(listingSync)}%
             </span>
           </div>
 
-          <div className="h-2 w-full overflow-hidden rounded-full bg-fb-secondary">
-            <div
-              className="h-full rounded-full bg-fb-blue transition-all duration-300"
-              style={{ width: `${computeSyncProgressPct(listingSync)}%` }}
-            />
-          </div>
+          <ProgressBar
+            value={computeSyncProgressPct(listingSync)}
+            label="Progresso da sincronização de anúncios"
+          />
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-fb-secondary-text tabular-nums">
             <span>
@@ -560,7 +597,6 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
               {listingSync.unchangedCount} sem alterações
               {listingSync.studiedCount > 0 ? ` · ${listingSync.studiedCount} com IA` : ''}
             </span>
-            <span>Você pode acompanhar ou cancelar também pela barra na aba do Facebook.</span>
           </div>
         </div>
       )}
@@ -618,105 +654,141 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
       )}
 
       {state.products.length === 0 ? (
-        <EmptyState
-          icon={<Package className="h-6 w-6 text-fb-blue stroke-[1.75]" />}
-          title="Nenhum produto cadastrado"
-          description="Escolha os anúncios direto na sua página do Facebook Marketplace, importe PDFs de Kit de Anúncio ou crie manualmente."
-          action={
-            <div className="flex flex-wrap items-center justify-center gap-2">
+        <div className="space-y-3">
+          <EmptyState
+            icon={<Package className="h-6 w-6 text-fb-blue stroke-[1.75]" />}
+            title="Nenhum produto cadastrado"
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  disabled={listingSync.running || openingPicker}
+                  onClick={() => void handleOpenListingPicker()}
+                  className="fb-btn-primary px-4 py-2 text-[13px]"
+                >
+                  <Store className="h-4 w-4" />
+                  {openingPicker ? 'Abrindo...' : 'Selecionar no Facebook'}
+                </button>
+                <button
+                  type="button"
+                  disabled={importingPdf || listingSync.running}
+                  onClick={() => pdfBatchInputRef.current?.click()}
+                  className="fb-btn-secondary px-4 py-2 text-[13px]"
+                >
+                  <FileText className="h-4 w-4" />
+                  Importar PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleAdd()}
+                  className="fb-btn-secondary px-4 py-2 text-[13px]"
+                >
+                  <Plus className="h-4 w-4" />
+                  Criar manual
+                </button>
+              </div>
+            }
+          />
+          <div className="flex items-center justify-center gap-2 text-[12px] text-fb-secondary-text">
+            <span>Já tem backup?</span>
+            <button
+              type="button"
+              onClick={() => jsonInputRef.current?.click()}
+              className="inline-flex items-center gap-1 font-semibold text-fb-blue-text hover:underline"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Importar JSON
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[336px_minmax(0,1fr)]">
+          {/* Lista de produtos sticky */}
+          <div className="space-y-2.5 self-start lg:sticky lg:top-20">
+            <div className="fb-card max-h-[calc(100vh-11.5rem)] divide-y divide-fb-divider-subtle overflow-y-auto">
+              {state.products.map((prod) => {
+                const isSelected = selectedProduct?.id === prod.id;
+                const pdfCount = prod.pdfDocuments?.length ?? 0;
+                const hasListingId = Boolean(extractListingId(prod.listingUrlOrId));
+                return (
+                  <button
+                    key={prod.id}
+                    type="button"
+                    aria-current={isSelected ? 'true' : undefined}
+                    onClick={() => setSelectedId(prod.id)}
+                    className={`flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left transition ${
+                      isSelected ? 'bg-fb-active' : 'hover:bg-fb-hover'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div
+                        className={`truncate text-[14px] font-semibold leading-[1.35] ${
+                          isSelected ? 'text-fb-blue-text' : 'text-fb-primary'
+                        }`}
+                      >
+                        {prod.title || 'Sem título'}
+                      </div>
+                      <div className="mt-1 flex items-center gap-1.5 text-[13px] text-fb-secondary-text">
+                        <StatusDot tone={statusTone(prod.status)} />
+                        <span>{statusLabel(prod.status)}</span>
+                        {prod.listedPrice !== undefined && (
+                          <span className="font-semibold text-fb-primary tabular-nums">
+                            · R$ {prod.listedPrice}
+                          </span>
+                        )}
+                        {hasListingId && (
+                          <span
+                            title="Vinculado a um anúncio do Facebook Marketplace"
+                            className="inline-flex items-center gap-0.5 text-fb-blue"
+                          >
+                            · <Store className="h-3 w-3" />
+                          </span>
+                        )}
+                        {pdfCount > 0 && (
+                          <span className="inline-flex items-center gap-0.5 text-fb-secondary-text">
+                            · <FileText className="h-3 w-3" />
+                            {pdfCount}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                disabled={listingSync.running || openingPicker}
-                onClick={() => void handleOpenListingPicker()}
-                className="fb-btn-primary px-4 py-2 text-[13px]"
+                title="Exportar backup completo em JSON"
+                onClick={handleExport}
+                className="fb-btn-secondary flex-1 px-2.5 py-1.5 text-[12px]"
               >
-                <Store className="h-4 w-4" />
-                {openingPicker ? 'Abrindo...' : 'Selecionar no Facebook'}
+                <Download className="h-3.5 w-3.5" />
+                Exportar JSON
               </button>
               <button
                 type="button"
-                disabled={importingPdf || listingSync.running}
-                onClick={() => pdfBatchInputRef.current?.click()}
-                className="fb-btn-secondary px-4 py-2 text-[13px]"
+                title="Importar backup em JSON"
+                onClick={() => jsonInputRef.current?.click()}
+                className="fb-btn-secondary flex-1 px-2.5 py-1.5 text-[12px]"
               >
-                <FileText className="h-4 w-4" />
-                Importar PDF
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleAdd()}
-                className="fb-btn-secondary px-4 py-2 text-[13px]"
-              >
-                <Plus className="h-4 w-4" />
-                Criar manual
+                <Upload className="h-3.5 w-3.5" />
+                Importar JSON
               </button>
             </div>
-          }
-        />
-      ) : (
-        <div className="grid gap-4 lg:grid-cols-12">
-          {/* Lista de produtos */}
-          <div className="fb-card divide-y divide-fb-divider-subtle self-start overflow-hidden lg:col-span-4">
-            {state.products.map((prod) => {
-              const isSelected = selectedProduct?.id === prod.id;
-              const pdfCount = prod.pdfDocuments?.length ?? 0;
-              const hasListingId = Boolean(extractListingId(prod.listingUrlOrId));
-              return (
-                <button
-                  key={prod.id}
-                  type="button"
-                  onClick={() => setSelectedId(prod.id)}
-                  className={`flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left transition ${
-                    isSelected ? 'bg-fb-active' : 'hover:bg-fb-hover'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div
-                      className={`truncate text-[13.5px] font-semibold ${
-                        isSelected ? 'text-fb-blue-text' : 'text-fb-primary'
-                      }`}
-                    >
-                      {prod.title || 'Sem título'}
-                    </div>
-                    <div className="mt-1 flex items-center gap-1.5 text-[12px] text-fb-secondary-text">
-                      <StatusDot tone={statusTone(prod.status)} />
-                      <span>{statusLabel(prod.status)}</span>
-                      {prod.listedPrice !== undefined && (
-                        <span className="font-semibold text-fb-primary tabular-nums">
-                          · R$ {prod.listedPrice}
-                        </span>
-                      )}
-                      {hasListingId && (
-                        <span
-                          title="Vinculado a um anúncio do Facebook Marketplace"
-                          className="inline-flex items-center gap-0.5 text-fb-blue"
-                        >
-                          · <Store className="h-3 w-3" />
-                        </span>
-                      )}
-                      {pdfCount > 0 && (
-                        <span className="inline-flex items-center gap-0.5 text-fb-secondary-text">
-                          · <FileText className="h-3 w-3" />
-                          {pdfCount}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
           </div>
 
           {/* Editor do produto */}
           {selectedProduct && (
-            <div className="fb-card space-y-5 p-5 lg:col-span-8">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fb-divider-subtle pb-3.5">
-                <div className="min-w-0">
-                  <h3 className="truncate text-[16px] font-bold text-fb-primary">
+            <div className="fb-card space-y-5 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-fb-divider-subtle pb-3.5">
+                <div className="min-w-0 flex-1">
+                  <h3 className="truncate text-[17px] font-bold leading-[1.2] text-fb-primary">
                     {selectedProduct.title || 'Editar produto'}
                   </h3>
                   {(selectedProduct.lastStudiedAt || selectedProduct.syncedFromMarketplaceAt) && (
-                    <p className="mt-0.5 font-mono text-[11px] text-fb-secondary-text tabular-nums">
+                    <p className="mt-0.5 text-[12px] text-fb-secondary-text tabular-nums">
                       {selectedProduct.syncedFromMarketplaceAt && (
                         <>
                           Sincronizado em{' '}
@@ -795,167 +867,201 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Título do anúncio" className="sm:col-span-2">
-                  <input
-                    type="text"
-                    value={selectedProduct.title}
-                    onChange={(e) =>
-                      updateProduct(selectedProduct.id, (p) => {
-                        p.title = e.target.value;
-                      })
-                    }
-                    placeholder="Ex: Mouse Gamer Sem Fio Attack Shark X8 Plus"
-                    className="w-full px-3 py-2 text-xs"
-                  />
+                  {(id) => (
+                    <input
+                      id={id}
+                      type="text"
+                      value={selectedProduct.title}
+                      onChange={(e) =>
+                        updateProduct(selectedProduct.id, (p) => {
+                          p.title = e.target.value;
+                        })
+                      }
+                      placeholder="Ex: Mouse Gamer Sem Fio Attack Shark X8 Plus"
+                      className="w-full px-3 py-2 text-[13px]"
+                    />
+                  )}
                 </Field>
 
                 <Field label="Link ou ID (opcional)">
-                  <input
-                    type="text"
-                    value={selectedProduct.listingUrlOrId}
-                    onChange={(e) =>
-                      updateProduct(selectedProduct.id, (p) => {
-                        p.listingUrlOrId = e.target.value;
-                      })
-                    }
-                    placeholder="facebook.com/marketplace/item/..."
-                    className="w-full px-3 py-2 text-xs"
-                  />
+                  {(id) => (
+                    <input
+                      id={id}
+                      type="text"
+                      value={selectedProduct.listingUrlOrId}
+                      onChange={(e) =>
+                        updateProduct(selectedProduct.id, (p) => {
+                          p.listingUrlOrId = e.target.value;
+                        })
+                      }
+                      placeholder="facebook.com/marketplace/item/..."
+                      className="w-full px-3 py-2 text-[13px]"
+                    />
+                  )}
                 </Field>
 
                 <Field label="Status">
-                  <Select<ProductStatus>
-                    value={selectedProduct.status}
-                    onChange={(next) =>
-                      updateProduct(selectedProduct.id, (p) => {
-                        p.status = next;
-                      })
-                    }
-                    options={[
-                      { value: 'available', label: 'Disponível' },
-                      { value: 'reserved', label: 'Reservado' },
-                      { value: 'sold', label: 'Vendido' },
-                    ]}
-                  />
+                  {(id) => (
+                    <Select<ProductStatus>
+                      id={id}
+                      value={selectedProduct.status}
+                      onChange={(next) =>
+                        updateProduct(selectedProduct.id, (p) => {
+                          p.status = next;
+                        })
+                      }
+                      options={[
+                        { value: 'available', label: 'Disponível' },
+                        { value: 'reserved', label: 'Reservado' },
+                        { value: 'sold', label: 'Vendido' },
+                      ]}
+                    />
+                  )}
                 </Field>
 
                 <Field label="Palavras-chave (vírgula)" className="sm:col-span-2">
-                  <input
-                    type="text"
-                    value={keywordsDraft}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      setKeywordsDraft(raw);
-                      updateProduct(selectedProduct.id, (p) => {
-                        p.matchKeywords = raw
-                          .split(',')
-                          .map((s) => s.trim())
-                          .filter(Boolean);
-                      });
-                    }}
-                    placeholder="attack shark x8 plus, x8 plus preto"
-                    className="w-full px-3 py-2 text-xs"
-                  />
+                  {(id) => (
+                    <input
+                      id={id}
+                      type="text"
+                      value={keywordsDraft}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setKeywordsDraft(raw);
+                        updateProduct(selectedProduct.id, (p) => {
+                          p.matchKeywords = raw
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                        });
+                      }}
+                      placeholder="attack shark x8 plus, x8 plus preto"
+                      className="w-full px-3 py-2 text-[13px]"
+                    />
+                  )}
                 </Field>
 
                 <Field label="Preço anunciado (R$)">
-                  <input
-                    type="number"
-                    min={0}
-                    value={selectedProduct.listedPrice ?? ''}
-                    onChange={(e) =>
-                      updateProduct(selectedProduct.id, (p) => {
-                        p.listedPrice = e.target.value === '' ? undefined : Number(e.target.value);
-                      })
-                    }
-                    placeholder="230"
-                    className="w-full px-3 py-2 text-xs tabular-nums"
-                  />
+                  {(id) => (
+                    <input
+                      id={id}
+                      type="number"
+                      min={0}
+                      value={selectedProduct.listedPrice ?? ''}
+                      onChange={(e) =>
+                        updateProduct(selectedProduct.id, (p) => {
+                          p.listedPrice = e.target.value === '' ? undefined : Number(e.target.value);
+                        })
+                      }
+                      placeholder="230"
+                      className="w-full px-3 py-2 text-[13px] tabular-nums"
+                    />
+                  )}
                 </Field>
 
                 <Field label="Valor mínimo (R$)">
-                  <input
-                    type="number"
-                    min={0}
-                    value={selectedProduct.minPrice ?? ''}
-                    onChange={(e) =>
-                      updateProduct(selectedProduct.id, (p) => {
-                        p.minPrice = e.target.value === '' ? undefined : Number(e.target.value);
-                      })
-                    }
-                    placeholder="200"
-                    className="w-full px-3 py-2 text-xs tabular-nums"
-                  />
+                  {(id) => (
+                    <input
+                      id={id}
+                      type="number"
+                      min={0}
+                      value={selectedProduct.minPrice ?? ''}
+                      onChange={(e) =>
+                        updateProduct(selectedProduct.id, (p) => {
+                          p.minPrice = e.target.value === '' ? undefined : Number(e.target.value);
+                        })
+                      }
+                      placeholder="200"
+                      className="w-full px-3 py-2 text-[13px] tabular-nums"
+                    />
+                  )}
                 </Field>
 
-                <Field label="Política de valor mínimo" className="sm:col-span-2">
-                  <Select<MinPricePolicy>
-                    value={selectedProduct.minPricePolicy}
-                    onChange={(next) =>
-                      updateProduct(selectedProduct.id, (p) => {
-                        p.minPricePolicy = next;
-                      })
-                    }
-                    options={[
-                      {
-                        value: 'never_reveal_auto',
-                        label: 'Nunca revelar (escalar abaixo do mínimo)',
-                      },
-                      {
-                        value: 'counter_offer',
-                        label: 'Fazer contraproposta no mínimo',
-                      },
-                      {
-                        value: 'only_if_asked',
-                        label: 'Informar somente se perguntarem',
-                      },
-                    ]}
-                  />
+                <Field
+                  label="Política de valor mínimo"
+                  className="sm:col-span-2"
+                  disabled={selectedProduct.minPrice === undefined}
+                >
+                  {(id) => (
+                    <Select<MinPricePolicy>
+                      id={id}
+                      disabled={selectedProduct.minPrice === undefined}
+                      value={selectedProduct.minPricePolicy}
+                      onChange={(next) =>
+                        updateProduct(selectedProduct.id, (p) => {
+                          p.minPricePolicy = next;
+                        })
+                      }
+                      options={[
+                        {
+                          value: 'never_reveal_auto',
+                          label: 'Nunca revelar (escalar abaixo do mínimo)',
+                        },
+                        {
+                          value: 'counter_offer',
+                          label: 'Fazer contraproposta no mínimo',
+                        },
+                        {
+                          value: 'only_if_asked',
+                          label: 'Informar somente se perguntarem',
+                        },
+                      ]}
+                    />
+                  )}
                 </Field>
 
                 <Field
                   label="Descrição e detalhes"
-                  hint="Estado, acessórios, especificações. Preenchida automaticamente ao importar PDF."
                   className="sm:col-span-2"
                 >
-                  <textarea
-                    rows={5}
-                    value={selectedProduct.description}
-                    onChange={(e) =>
-                      updateProduct(selectedProduct.id, (p) => {
-                        p.description = e.target.value;
-                      })
-                    }
-                    placeholder="Descreva o que a IA pode responder com segurança..."
-                    className="w-full px-3 py-2 text-xs leading-relaxed"
-                  />
+                  {(id) => (
+                    <textarea
+                      id={id}
+                      rows={5}
+                      value={selectedProduct.description}
+                      onChange={(e) =>
+                        updateProduct(selectedProduct.id, (p) => {
+                          p.description = e.target.value;
+                        })
+                      }
+                      placeholder="Descreva o que a IA pode responder com segurança..."
+                      className="w-full px-3 py-2 text-[13px] leading-relaxed"
+                    />
+                  )}
                 </Field>
 
                 <Field label="Retirada específica">
-                  <input
-                    type="text"
-                    value={selectedProduct.pickupOverride}
-                    onChange={(e) =>
-                      updateProduct(selectedProduct.id, (p) => {
-                        p.pickupOverride = e.target.value;
-                      })
-                    }
-                    placeholder="Padrão do perfil"
-                    className="w-full px-3 py-2 text-xs"
-                  />
+                  {(id) => (
+                    <input
+                      id={id}
+                      type="text"
+                      value={selectedProduct.pickupOverride}
+                      onChange={(e) =>
+                        updateProduct(selectedProduct.id, (p) => {
+                          p.pickupOverride = e.target.value;
+                        })
+                      }
+                      placeholder="Padrão do perfil"
+                      className="w-full px-3 py-2 text-[13px]"
+                    />
+                  )}
                 </Field>
 
                 <Field label="Entrega específica">
-                  <input
-                    type="text"
-                    value={selectedProduct.deliveryOverride}
-                    onChange={(e) =>
-                      updateProduct(selectedProduct.id, (p) => {
-                        p.deliveryOverride = e.target.value;
-                      })
-                    }
-                    placeholder="Padrão do perfil"
-                    className="w-full px-3 py-2 text-xs"
-                  />
+                  {(id) => (
+                    <input
+                      id={id}
+                      type="text"
+                      value={selectedProduct.deliveryOverride}
+                      onChange={(e) =>
+                        updateProduct(selectedProduct.id, (p) => {
+                          p.deliveryOverride = e.target.value;
+                        })
+                      }
+                      placeholder="Padrão do perfil"
+                      className="w-full px-3 py-2 text-[13px]"
+                    />
+                  )}
                 </Field>
               </div>
 
@@ -1002,7 +1108,7 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                               <div className="truncate text-[13px] font-semibold text-fb-primary">
                                 {doc.fileName}
                               </div>
-                              <div className="font-mono text-[11px] text-fb-secondary-text tabular-nums">
+                              <div className="text-[12px] text-fb-secondary-text tabular-nums">
                                 {doc.pageCount} pág. · {doc.extractedText.length} chars
                                 {doc.sku ? ` · ${doc.sku}` : ''}
                               </div>
@@ -1011,6 +1117,7 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                           <button
                             type="button"
                             title="Remover PDF"
+                            aria-label={`Remover PDF ${doc.fileName}`}
                             onClick={() =>
                               updateProduct(selectedProduct.id, (p) => {
                                 p.pdfDocuments = (p.pdfDocuments ?? []).filter(
@@ -1018,7 +1125,7 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                                 );
                               })
                             }
-                            className="fb-icon-circle h-7 w-7 shrink-0 hover:!bg-fb-red-soft hover:!text-fb-red-text"
+                            className="fb-icon-circle-danger h-7 w-7 shrink-0"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -1030,15 +1137,7 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                           </p>
                         )}
 
-                        <details className="group">
-                          <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[12px] font-semibold text-fb-blue-text hover:underline">
-                            <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-                            Ver texto extraído
-                          </summary>
-                          <pre className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-fb-divider-subtle bg-fb-surface p-2.5 font-sans text-[12px] leading-relaxed text-fb-secondary-text">
-                            {doc.extractedText}
-                          </pre>
-                        </details>
+                        <PdfTextPreview text={doc.extractedText} />
                       </div>
                     ))}
                   </div>
@@ -1096,12 +1195,13 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                         <button
                           type="button"
                           title="Remover FAQ"
+                          aria-label={`Remover FAQ ${idx + 1}`}
                           onClick={() =>
                             updateProduct(selectedProduct.id, (p) => {
                               p.faqs.splice(idx, 1);
                             })
                           }
-                          className="fb-icon-circle h-8 w-8 self-center justify-self-center hover:!bg-fb-red-soft hover:!text-fb-red-text sm:col-span-1"
+                          className="fb-icon-circle-danger h-8 w-8 self-center justify-self-center sm:col-span-1"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
