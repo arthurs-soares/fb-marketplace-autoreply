@@ -16,8 +16,9 @@ import type {
   SplitMessagesMode,
   ToneOfVoice,
 } from '../../shared/types';
-import { getBrasiliaTimeContext, type BuiltPrompt, type ConversationTurn } from './promptBuilder';
-import { generateStructuredJson } from './provider';
+import { dedupeStringList, parseLlmJsonObject } from './jsonParser';
+import { getBrasiliaTimeContext, type ConversationTurn, type BuiltPrompt } from './promptBuilder';
+import { generateParsedJsonWithRetry, type TokenUsage } from './provider';
 import { hasMeaningfulStyleProfile } from './styleAnalyzer';
 
 export type CoachOperationType =
@@ -56,11 +57,7 @@ export interface CoachOperation {
 export interface CoachTurnResult {
   reply: string;
   operations: CoachOperation[];
-  usage?: {
-    promptTokens?: number;
-    completionTokens?: number;
-    totalTokens?: number;
-  };
+  usage?: TokenUsage;
 }
 
 export interface ApplyCoachOperationsResult {
@@ -309,75 +306,6 @@ export function buildCoachPrompt(state: ExtensionStorageState, userMessage: stri
   };
 }
 
-function extractBalancedJson(raw: string): string | null {
-  const start = raw.indexOf('{');
-  if (start === -1) return null;
-
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-
-  for (let i = start; i < raw.length; i++) {
-    const ch = raw[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === '\\') escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    else if (ch === '{') depth++;
-    else if (ch === '}') {
-      depth--;
-      if (depth === 0) return raw.slice(start, i + 1);
-    }
-  }
-  return null;
-}
-
-function sanitizeJsonText(raw: string): string {
-  const noThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-  let out = '';
-  let inString = false;
-  let escaped = false;
-
-  for (let i = 0; i < noThink.length; i++) {
-    const ch = noThink[i];
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-        out += ch;
-        continue;
-      }
-      if (ch === '\\') {
-        escaped = true;
-        out += ch;
-        continue;
-      }
-      if (ch === '"') {
-        inString = false;
-        out += ch;
-        continue;
-      }
-      if (ch === '\n') {
-        out += '\\n';
-        continue;
-      }
-      if (ch === '\r') continue;
-      if (ch === '\t') {
-        out += '\\t';
-        continue;
-      }
-      out += ch;
-    } else {
-      if (ch === '"') inString = true;
-      out += ch;
-    }
-  }
-
-  return out.replace(/,\s*([}\]])/g, '$1').trim();
-}
-
 function normalizeOperation(raw: unknown): CoachOperation | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
@@ -418,27 +346,9 @@ export function parseCoachResponseJson(
   rawText: string,
   options: { allowPlainTextFallback?: boolean } = {}
 ): CoachTurnResult {
-  const noThink = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-  const fencedRaw = noThink.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const rawCandidate = (fencedRaw ? fencedRaw[1] : noThink).trim();
-  const candidate = sanitizeJsonText(rawCandidate);
+  const { obj, candidate, noThink } = parseLlmJsonObject(rawText);
 
-  let parsed: unknown = null;
-  try {
-    parsed = JSON.parse(candidate);
-  } catch {
-    const balanced = extractBalancedJson(candidate);
-    if (balanced) {
-      try {
-        parsed = JSON.parse(sanitizeJsonText(balanced));
-      } catch {
-        parsed = null;
-      }
-    }
-  }
-
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    const obj = parsed as Record<string, unknown>;
+  if (obj) {
     const reply =
       typeof obj.reply === 'string' && obj.reply.trim().length > 0
         ? obj.reply.trim()
@@ -469,21 +379,6 @@ export function parseCoachResponseJson(
   );
 }
 
-function dedupeStrings(items: string[], maxLen = 220, maxCount = 30): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of items) {
-    const clean = item.trim().slice(0, maxLen);
-    if (!clean) continue;
-    const key = clean.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(clean);
-    if (out.length >= maxCount) break;
-  }
-  return out;
-}
-
 function getItemsFromOp(op: CoachOperation): string[] {
   if (op.stringList && op.stringList.length > 0) return op.stringList;
   if (op.stringValue?.trim()) return [op.stringValue.trim()];
@@ -502,7 +397,7 @@ function updateStringArray(
   if (op.mode === 'clear') {
     next = [];
   } else if (op.mode === 'replace') {
-    next = dedupeStrings(incoming, maxLen, maxCount);
+    next = dedupeStringList(incoming, maxCount, maxLen);
   } else if (op.mode === 'remove') {
     const targets = incoming.map((s) => s.toLowerCase());
     next = current.filter((item) => {
@@ -511,7 +406,7 @@ function updateStringArray(
     });
   } else {
     // add / append
-    next = dedupeStrings([...current, ...incoming], maxLen, maxCount);
+    next = dedupeStringList([...current, ...incoming], maxCount, maxLen);
   }
 
   const changed =
@@ -534,8 +429,7 @@ function resolveProduct(products: ProductItem[], productRef: string): ProductIte
       p.title.toLowerCase().includes(lower) ||
       p.matchKeywords.some((k) => k.toLowerCase() === lower)
   );
-  if (partialMatches.length === 1) return partialMatches[0];
-  if (partialMatches.length > 1) return partialMatches[0];
+  if (partialMatches.length > 0) return partialMatches[0];
   return null;
 }
 
@@ -583,6 +477,711 @@ const SITUATION_LABELS: Record<keyof SellerStyleSituationalPatterns, string> = {
   scheduling: 'Padrão de agendamento',
 };
 
+interface OpContext {
+  draft: ExtensionStorageState;
+  appliedChanges: CoachAppliedChange[];
+  skippedNotes: string[];
+  captureProfileUndo: () => void;
+  captureStyleUndo: () => void;
+  ensureStyleProfile: () => SellerStyleProfile;
+  captureRulesUndo: () => void;
+  captureProductUndo: (product: ProductItem) => void;
+}
+
+const RULES_BOOL_FIELDS = new Set<keyof AutomationRules>([
+  'enabled',
+  'pauseOnHumanTakeover',
+  'escalateOnMediaOnly',
+  'escalateOnExternalLinks',
+  'escalateOnTradeOffers',
+  'autoScanUnreadThreads',
+  'activeHoursEnabled',
+]);
+
+const RULES_NUM_BOUNDS: Partial<Record<keyof AutomationRules, [number, number]>> = {
+  debounceSeconds: [1, 90],
+  globalCooldownSeconds: [2, 300],
+  maxAutoRepliesPerThread: [1, 15],
+  minTypingDelayMs: [200, 15000],
+  maxTypingDelayMs: [1000, 20000],
+  humanTakeoverHours: [1, 168],
+};
+
+function applyStyleOperation(ctx: OpContext, op: CoachOperation): void {
+  const { draft, appliedChanges, skippedNotes, captureStyleUndo, ensureStyleProfile } = ctx;
+
+  switch (op.op) {
+    case 'style_set_summary': {
+      captureStyleUndo();
+      const nextVal = op.mode === 'clear' ? '' : (op.stringValue ?? '').slice(0, 420);
+      const prevVal = draft.styleLearning.profile?.summary ?? '';
+      if (nextVal !== prevVal) {
+        const p = ensureStyleProfile();
+        p.summary = nextVal;
+        appliedChanges.push({
+          id: crypto.randomUUID(),
+          domain: 'style',
+          label: 'Resumo da forma de falar',
+          summary: nextVal ? `Atualizado: "${clipText(nextVal, 90)}"` : 'Resumo limpo',
+          beforePreview: prevVal || undefined,
+          afterPreview: nextVal || undefined,
+        });
+      }
+      break;
+    }
+
+    case 'style_set_mechanics': {
+      const field = op.targetField as keyof SellerStyleWritingMechanics;
+      if (field === 'avgLength') {
+        const v = op.stringValue as SellerStyleWritingMechanics['avgLength'];
+        if (v === 'very_short' || v === 'short' || v === 'medium') {
+          captureStyleUndo();
+          const prev = draft.styleLearning.profile?.writingMechanics.avgLength;
+          if (prev !== v) {
+            const p = ensureStyleProfile();
+            p.writingMechanics.avgLength = v;
+            appliedChanges.push({
+              id: crypto.randomUUID(),
+              domain: 'style',
+              label: 'Tamanho das respostas',
+              summary: `Alterado para "${v}"`,
+              beforePreview: prev,
+              afterPreview: v,
+            });
+          }
+        } else {
+          skippedNotes.push(`Valor inválido para avgLength: "${op.stringValue}"`);
+        }
+      } else if (field === 'capitalization') {
+        const v = op.stringValue as SellerStyleWritingMechanics['capitalization'];
+        if (v === 'standard' || v === 'relaxed_lowercase' || v === 'mixed') {
+          captureStyleUndo();
+          const prev = draft.styleLearning.profile?.writingMechanics.capitalization;
+          if (prev !== v) {
+            const p = ensureStyleProfile();
+            p.writingMechanics.capitalization = v;
+            appliedChanges.push({
+              id: crypto.randomUUID(),
+              domain: 'style',
+              label: 'Uso de maiúsculas/minúsculas',
+              summary: `Alterado para "${v}"`,
+              beforePreview: prev,
+              afterPreview: v,
+            });
+          }
+        } else {
+          skippedNotes.push(`Valor inválido para capitalization: "${op.stringValue}"`);
+        }
+      } else if (field === 'punctuationStyle') {
+        captureStyleUndo();
+        const next = op.mode === 'clear' ? '' : (op.stringValue ?? '').slice(0, 180);
+        const prev = draft.styleLearning.profile?.writingMechanics.punctuationStyle ?? '';
+        if (next !== prev) {
+          const p = ensureStyleProfile();
+          p.writingMechanics.punctuationStyle = next;
+          appliedChanges.push({
+            id: crypto.randomUUID(),
+            domain: 'style',
+            label: 'Pontuação e ritmo',
+            summary: next ? `Definido como: "${clipText(next, 90)}"` : 'Pontuação limpa',
+            beforePreview: prev || undefined,
+            afterPreview: next || undefined,
+          });
+        }
+      } else if (field === 'emojiUsage') {
+        const v = op.stringValue as SellerStyleWritingMechanics['emojiUsage'];
+        if (v === 'none' || v === 'rare' || v === 'moderate') {
+          captureStyleUndo();
+          const prev = draft.styleLearning.profile?.writingMechanics.emojiUsage;
+          if (prev !== v) {
+            const p = ensureStyleProfile();
+            p.writingMechanics.emojiUsage = v;
+            appliedChanges.push({
+              id: crypto.randomUUID(),
+              domain: 'style',
+              label: 'Uso de emojis no estilo',
+              summary: `Alterado para "${v}"`,
+              beforePreview: prev,
+              afterPreview: v,
+            });
+          }
+        }
+      } else if (field === 'usesShortBursts') {
+        const b = parseBooleanValue(op);
+        if (b !== null) {
+          captureStyleUndo();
+          const prev = draft.styleLearning.profile?.writingMechanics.usesShortBursts;
+          if (prev !== b) {
+            const p = ensureStyleProfile();
+            p.writingMechanics.usesShortBursts = b;
+            appliedChanges.push({
+              id: crypto.randomUUID(),
+              domain: 'style',
+              label: 'Envio em mensagens curtas separadas',
+              summary: b ? 'Ativado (2–3 bolhas curtas)' : 'Desativado',
+            });
+          }
+        }
+      } else if (field === 'favoriteEmojis') {
+        captureStyleUndo();
+        const current = draft.styleLearning.profile?.writingMechanics.favoriteEmojis ?? [];
+        const { next, changed } = updateStringArray(current, op, 12, 6);
+        if (changed) {
+          const p = ensureStyleProfile();
+          p.writingMechanics.favoriteEmojis = next;
+          appliedChanges.push({
+            id: crypto.randomUUID(),
+            domain: 'style',
+            label: 'Emojis favoritos',
+            summary: next.length > 0 ? next.join(' ') : 'Lista limpa',
+          });
+        }
+      } else {
+        skippedNotes.push(`Campo desconhecido em style_set_mechanics: "${op.targetField}"`);
+      }
+      break;
+    }
+
+    case 'style_update_list': {
+      const listField = op.targetField as
+        | 'greetings'
+        | 'closings'
+        | 'vocabularyAndSlang'
+        | 'avoidPhrases'
+        | 'styleGuidelines';
+      if (!STYLE_LIST_LABELS[listField]) {
+        skippedNotes.push(`Lista de estilo desconhecida: "${op.targetField}"`);
+        break;
+      }
+      captureStyleUndo();
+      const current = draft.styleLearning.profile?.[listField] ?? [];
+      const maxCount = listField === 'vocabularyAndSlang' ? 20 : listField === 'styleGuidelines' ? 14 : 12;
+      const { next, changed } = updateStringArray(current, op, 220, maxCount);
+      if (changed) {
+        const p = ensureStyleProfile();
+        p[listField] = next;
+        const items = getItemsFromOp(op);
+        const actionLabel =
+          op.mode === 'remove'
+            ? `Removido: ${items.join(', ')}`
+            : op.mode === 'clear'
+              ? 'Lista limpa'
+              : op.mode === 'replace'
+                ? `Definido (${next.length} itens)`
+                : `Adicionado: ${items.join(', ')}`;
+        appliedChanges.push({
+          id: crypto.randomUUID(),
+          domain: 'style',
+          label: STYLE_LIST_LABELS[listField],
+          summary: clipText(actionLabel, 140),
+          beforePreview: current.join(', ') || undefined,
+          afterPreview: next.join(', ') || undefined,
+        });
+      }
+      break;
+    }
+
+    case 'style_set_situation': {
+      const field = op.targetField as keyof SellerStyleSituationalPatterns;
+      if (!SITUATION_LABELS[field]) {
+        skippedNotes.push(`Situação desconhecida: "${op.targetField}"`);
+        break;
+      }
+      captureStyleUndo();
+      const prev = draft.styleLearning.profile?.situationalPatterns[field] ?? '';
+      const next = op.mode === 'clear' ? '' : (op.stringValue ?? '').slice(0, 220);
+      if (prev !== next) {
+        const p = ensureStyleProfile();
+        p.situationalPatterns[field] = next;
+        appliedChanges.push({
+          id: crypto.randomUUID(),
+          domain: 'style',
+          label: SITUATION_LABELS[field],
+          summary: next ? clipText(next, 120) : 'Padrão removido',
+          beforePreview: prev || undefined,
+          afterPreview: next || undefined,
+        });
+      }
+      break;
+    }
+
+    case 'style_update_custom_notes': {
+      captureStyleUndo();
+      const prev = draft.styleLearning.profile?.customNotes ?? '';
+      const val = (op.stringValue ?? '').trim();
+      let next = prev;
+      if (op.mode === 'clear') {
+        next = '';
+      } else if (op.mode === 'replace') {
+        next = val.slice(0, 1200);
+      } else if (val) {
+        const existingLines = prev
+          .split('\n')
+          .map((l) => l.trim().toLowerCase())
+          .filter(Boolean);
+        if (!existingLines.includes(val.toLowerCase())) {
+          next = (prev.trim() ? `${prev.trim()}\n${val}` : val).slice(0, 1200);
+        }
+      }
+      if (next !== prev) {
+        const p = ensureStyleProfile();
+        p.customNotes = next;
+        appliedChanges.push({
+          id: crypto.randomUUID(),
+          domain: 'style',
+          label: 'Notas fixas do vendedor',
+          summary: next ? `Atualizado: "${clipText(val || next, 110)}"` : 'Notas limpas',
+          beforePreview: prev || undefined,
+          afterPreview: next || undefined,
+        });
+      }
+      break;
+    }
+
+    case 'style_add_example': {
+      const buyer = (op.exampleBuyer ?? '').trim().slice(0, 220);
+      const seller = (op.exampleSeller ?? '').trim().slice(0, 320);
+      const situation = (op.exampleSituation || 'atendimento').trim().slice(0, 60);
+      if (buyer.length < 2 || seller.length < 2) {
+        skippedNotes.push('Exemplo de estilo ignorado (falta mensagem do comprador ou do vendedor).');
+        break;
+      }
+      captureStyleUndo();
+      const p = ensureStyleProfile();
+      const duplicate = p.fewShotExamples.some(
+        (e) =>
+          e.buyerMessage.toLowerCase() === buyer.toLowerCase() &&
+          e.sellerReply.toLowerCase() === seller.toLowerCase()
+      );
+      if (!duplicate) {
+        p.fewShotExamples = [
+          ...p.fewShotExamples.slice(-7),
+          {
+            id: crypto.randomUUID(),
+            situation,
+            buyerMessage: buyer,
+            sellerReply: seller,
+          },
+        ];
+        appliedChanges.push({
+          id: crypto.randomUUID(),
+          domain: 'style',
+          label: 'Exemplo de referência',
+          summary: `[${situation}] "${clipText(seller, 80)}"`,
+        });
+      }
+      break;
+    }
+
+    case 'style_remove_example': {
+      if (!draft.styleLearning.profile || draft.styleLearning.profile.fewShotExamples.length === 0) {
+        break;
+      }
+      captureStyleUndo();
+      const prevList = draft.styleLearning.profile.fewShotExamples;
+      let nextList = prevList;
+      if (op.mode === 'clear') {
+        nextList = [];
+      } else {
+        const query = (op.stringValue || op.exampleSeller || op.exampleBuyer || '')
+          .trim()
+          .toLowerCase();
+        const indexNum = Number(query);
+        if (Number.isInteger(indexNum) && indexNum >= 1 && indexNum <= prevList.length) {
+          nextList = prevList.filter((_, idx) => idx !== indexNum - 1);
+        } else if (query) {
+          nextList = prevList.filter(
+            (ex) =>
+              !ex.buyerMessage.toLowerCase().includes(query) &&
+              !ex.sellerReply.toLowerCase().includes(query) &&
+              !ex.situation.toLowerCase().includes(query)
+          );
+        }
+      }
+      if (nextList.length !== prevList.length) {
+        const p = ensureStyleProfile();
+        p.fewShotExamples = nextList;
+        appliedChanges.push({
+          id: crypto.randomUUID(),
+          domain: 'style',
+          label: 'Exemplos de referência',
+          summary: `${prevList.length - nextList.length} exemplo(s) removido(s)`,
+        });
+      }
+      break;
+    }
+
+    case 'style_set_setting': {
+      if (op.targetField === 'splitMessagesMode') {
+        const v = op.stringValue as SplitMessagesMode;
+        if (v === 'auto_by_style' || v === 'always' || v === 'never') {
+          if (draft.styleLearning.splitMessagesMode !== v) {
+            captureStyleUndo();
+            const prev = draft.styleLearning.splitMessagesMode;
+            draft.styleLearning.splitMessagesMode = v;
+            const labels: Record<SplitMessagesMode, string> = {
+              auto_by_style: 'Seguir personalidade',
+              always: 'Sempre separar bolhas',
+              never: 'Bloco único',
+            };
+            appliedChanges.push({
+              id: crypto.randomUUID(),
+              domain: 'style',
+              label: 'Mensagens separadas (bolhas)',
+              summary: `Alterado para "${labels[v]}"`,
+              beforePreview: labels[prev],
+              afterPreview: labels[v],
+            });
+          }
+        }
+      } else if (
+        op.targetField === 'applyToReplies' ||
+        op.targetField === 'autoCaptureEnabled' ||
+        op.targetField === 'autoStudyEnabled'
+      ) {
+        const b = parseBooleanValue(op);
+        const key = op.targetField;
+        if (b !== null && draft.styleLearning[key] !== b) {
+          captureStyleUndo();
+          draft.styleLearning[key] = b;
+          const labelMap = {
+            applyToReplies: 'Aplicar estilo aprendido',
+            autoCaptureEnabled: 'Captura automática de mensagens',
+            autoStudyEnabled: 'Re-estudo automático de estilo',
+          };
+          appliedChanges.push({
+            id: crypto.randomUUID(),
+            domain: 'style',
+            label: labelMap[key],
+            summary: b ? 'Ativado' : 'Desativado',
+          });
+        }
+      } else {
+        skippedNotes.push(`Configuração de estilo desconhecida: "${op.targetField}"`);
+      }
+      break;
+    }
+  }
+}
+
+function applyProfileOperation(ctx: OpContext, op: CoachOperation): void {
+  const { draft, appliedChanges, skippedNotes, captureProfileUndo } = ctx;
+  const f = op.targetField as keyof SellerProfile;
+  if (f === 'allowEmojis' || f === 'allowWhatsappInChat') {
+    const b = parseBooleanValue(op);
+    if (b !== null && draft.sellerProfile[f] !== b) {
+      captureProfileUndo();
+      draft.sellerProfile[f] = b;
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'profile',
+        label:
+          f === 'allowEmojis'
+            ? 'Permitir emojis (Perfil)'
+            : 'Permitir WhatsApp/telefone no chat',
+        summary:
+          f === 'allowEmojis'
+            ? b
+              ? 'Permitido (até 1 emoji leve)'
+              : 'Desativado (sem emojis)'
+            : b
+              ? 'Liberado para atendimento no chat'
+              : 'Bloqueado (vai para revisão)',
+      });
+    }
+  } else if (f === 'toneOfVoice') {
+    const v = op.stringValue as ToneOfVoice;
+    if ((v === 'friendly' || v === 'direct' || v === 'professional') && draft.sellerProfile.toneOfVoice !== v) {
+      captureProfileUndo();
+      const prev = draft.sellerProfile.toneOfVoice;
+      draft.sellerProfile.toneOfVoice = v;
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'profile',
+        label: 'Tom de voz global',
+        summary: `Alterado para "${v}"`,
+        beforePreview: prev,
+        afterPreview: v,
+      });
+    }
+  } else if (
+    f === 'sellerName' ||
+    f === 'cityAndNeighborhood' ||
+    f === 'pickupRules' ||
+    f === 'deliveryRules' ||
+    f === 'paymentMethods' ||
+    f === 'availabilityHours' ||
+    f === 'whatsappNumber' ||
+    f === 'generalRules'
+  ) {
+    const prev = draft.sellerProfile[f];
+    const val = op.stringValue ?? '';
+    let next = prev;
+    if (op.mode === 'clear') next = '';
+    else if (op.mode === 'append' && val) next = prev.trim() ? `${prev.trim()}\n${val}` : val;
+    else next = val;
+
+    if (next !== prev) {
+      captureProfileUndo();
+      draft.sellerProfile[f] = next;
+      if (f === 'whatsappNumber' && next.trim() && !draft.sellerProfile.allowWhatsappInChat) {
+        draft.sellerProfile.allowWhatsappInChat = true;
+      }
+      const labels: Record<string, string> = {
+        sellerName: 'Nome do vendedor',
+        cityAndNeighborhood: 'Cidade e bairro',
+        pickupRules: 'Regras de retirada',
+        deliveryRules: 'Regras de entrega',
+        paymentMethods: 'Formas de pagamento',
+        availabilityHours: 'Horários disponíveis',
+        whatsappNumber: 'WhatsApp / telefone para chat',
+        generalRules: 'Regras gerais para a IA',
+      };
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'profile',
+        label: labels[f],
+        summary: next ? clipText(next, 120) : 'Campo limpo',
+        beforePreview: prev || undefined,
+        afterPreview: next || undefined,
+      });
+    }
+  } else {
+    skippedNotes.push(`Campo de perfil desconhecido: "${op.targetField}"`);
+  }
+}
+
+function applyRulesOperation(ctx: OpContext, op: CoachOperation): void {
+  const { draft, appliedChanges, skippedNotes, captureRulesUndo } = ctx;
+  const f = op.targetField as keyof AutomationRules;
+
+  if (RULES_BOOL_FIELDS.has(f)) {
+    const b = parseBooleanValue(op);
+    if (b !== null && draft.rules[f] !== b) {
+      captureRulesUndo();
+      (draft.rules[f] as boolean) = b;
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'rules',
+        label: `Regra: ${f}`,
+        summary: b ? 'Ativado' : 'Desativado',
+      });
+    }
+  } else if (f === 'mode') {
+    const v = op.stringValue;
+    if ((v === 'draft_only' || v === 'auto_with_triage') && draft.rules.mode !== v) {
+      captureRulesUndo();
+      draft.rules.mode = v;
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'rules',
+        label: 'Modo de operação',
+        summary: v === 'draft_only' ? 'Rascunho (revisão manual)' : 'Automático com triagem',
+      });
+    }
+  } else if (f === 'confidenceThreshold') {
+    const n = parseNumberValue(op);
+    if (n !== null) {
+      const normalized = n > 1 && n <= 100 ? n / 100 : n;
+      const clamped = Number(Math.min(0.95, Math.max(0.5, normalized)).toFixed(2));
+      if (draft.rules.confidenceThreshold !== clamped) {
+        captureRulesUndo();
+        draft.rules.confidenceThreshold = clamped;
+        appliedChanges.push({
+          id: crypto.randomUUID(),
+          domain: 'rules',
+          label: 'Confiança mínima',
+          summary: `${Math.round(clamped * 100)}%`,
+        });
+      }
+    }
+  } else if (f in RULES_NUM_BOUNDS) {
+    const n = parseNumberValue(op);
+    const bounds = RULES_NUM_BOUNDS[f]!;
+    if (n !== null) {
+      let clamped = clampInt(n, bounds[0], bounds[1]);
+      if (f === 'maxTypingDelayMs') {
+        clamped = Math.max(draft.rules.minTypingDelayMs, clamped);
+      }
+      if (draft.rules[f] !== clamped) {
+        captureRulesUndo();
+        (draft.rules[f] as number) = clamped;
+        if (f === 'minTypingDelayMs' && draft.rules.maxTypingDelayMs < clamped) {
+          draft.rules.maxTypingDelayMs = clamped;
+        }
+        appliedChanges.push({
+          id: crypto.randomUUID(),
+          domain: 'rules',
+          label: `Regra: ${f}`,
+          summary: `Ajustado para ${clamped}`,
+        });
+      }
+    }
+  } else if (f === 'activeHoursStart' || f === 'activeHoursEnd') {
+    const v = (op.stringValue ?? '').trim();
+    if (isValidTimeHHMM(v) && draft.rules[f] !== v) {
+      captureRulesUndo();
+      draft.rules[f] = v;
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'rules',
+        label: f === 'activeHoursStart' ? 'Início do horário ativo' : 'Fim do horário ativo',
+        summary: v,
+      });
+    }
+  } else {
+    skippedNotes.push(`Regra de automação desconhecida ou não editável: "${op.targetField}"`);
+  }
+}
+
+function applyProductOperation(ctx: OpContext, op: CoachOperation): void {
+  const { draft, appliedChanges, skippedNotes, captureProductUndo } = ctx;
+  const product = resolveProduct(draft.products, op.productRef ?? '');
+  if (!product) {
+    skippedNotes.push(`Produto não encontrado para ajuste: "${op.productRef}"`);
+    return;
+  }
+
+  if (op.op === 'product_upsert_faq') {
+    const q = (op.faqQuestion ?? '').trim().slice(0, 180);
+    const a = (op.faqAnswer ?? '').trim().slice(0, 420);
+    if (!q || !a) {
+      skippedNotes.push('FAQ ignorado (pergunta ou resposta vazia).');
+      return;
+    }
+    captureProductUndo(product);
+    const idx = product.faqs.findIndex((f) => f.question.trim().toLowerCase() === q.toLowerCase());
+    if (idx >= 0) {
+      product.faqs[idx] = { ...product.faqs[idx], question: q, answer: a };
+    } else {
+      product.faqs.push({ id: crypto.randomUUID(), question: q, answer: a });
+    }
+    product.updatedAt = Date.now();
+    appliedChanges.push({
+      id: crypto.randomUUID(),
+      domain: 'product',
+      label: `FAQ · ${clipText(product.title, 32)}`,
+      summary: `${idx >= 0 ? 'Atualizado' : 'Adicionado'}: "${clipText(q, 60)}" → "${clipText(a, 60)}"`,
+    });
+    return;
+  }
+
+  if (op.op === 'product_remove_faq') {
+    const query = (op.faqQuestion || op.stringValue || '').trim().toLowerCase();
+    if (!query) return;
+    const nextFaqs = product.faqs.filter(
+      (f) => !f.question.toLowerCase().includes(query) && !f.answer.toLowerCase().includes(query)
+    );
+    if (nextFaqs.length !== product.faqs.length) {
+      captureProductUndo(product);
+      const removedCount = product.faqs.length - nextFaqs.length;
+      product.faqs = nextFaqs;
+      product.updatedAt = Date.now();
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'product',
+        label: `FAQ · ${clipText(product.title, 32)}`,
+        summary: `${removedCount} FAQ(s) removido(s)`,
+      });
+    }
+    return;
+  }
+
+  const f = op.targetField;
+  if (f === 'status') {
+    const v = op.stringValue as ProductStatus;
+    if ((v === 'available' || v === 'reserved' || v === 'sold') && product.status !== v) {
+      captureProductUndo(product);
+      product.status = v;
+      product.updatedAt = Date.now();
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'product',
+        label: `Produto: ${clipText(product.title, 36)}`,
+        summary: `Status alterado para "${v}"`,
+      });
+    }
+  } else if (f === 'minPricePolicy') {
+    const v = op.stringValue as MinPricePolicy;
+    if (
+      (v === 'never_reveal_auto' || v === 'counter_offer' || v === 'only_if_asked') &&
+      product.minPricePolicy !== v
+    ) {
+      captureProductUndo(product);
+      product.minPricePolicy = v;
+      product.updatedAt = Date.now();
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'product',
+        label: `Produto: ${clipText(product.title, 36)}`,
+        summary: `Política de mínimo alterada para "${v}"`,
+      });
+    }
+  } else if (f === 'listedPrice' || f === 'minPrice') {
+    if (op.mode === 'clear') {
+      if (product[f] !== undefined) {
+        captureProductUndo(product);
+        product[f] = undefined;
+        product.updatedAt = Date.now();
+        appliedChanges.push({
+          id: crypto.randomUUID(),
+          domain: 'product',
+          label: `Produto: ${clipText(product.title, 36)}`,
+          summary: `${f === 'listedPrice' ? 'Preço anunciado' : 'Valor mínimo'} removido`,
+        });
+      }
+    } else {
+      const n = parseNumberValue(op);
+      if (n !== null && n >= 0 && product[f] !== n) {
+        captureProductUndo(product);
+        product[f] = Number(n.toFixed(2));
+        product.updatedAt = Date.now();
+        appliedChanges.push({
+          id: crypto.randomUUID(),
+          domain: 'product',
+          label: `Produto: ${clipText(product.title, 36)}`,
+          summary: `${f === 'listedPrice' ? 'Preço' : 'Valor mínimo'}: R$ ${product[f]}`,
+        });
+      }
+    }
+  } else if (f === 'matchKeywords') {
+    const { next, changed } = updateStringArray(product.matchKeywords, op, 90, 12);
+    if (changed) {
+      captureProductUndo(product);
+      product.matchKeywords = next;
+      product.updatedAt = Date.now();
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'product',
+        label: `Produto: ${clipText(product.title, 36)}`,
+        summary: `Palavras-chave atualizadas (${next.length})`,
+      });
+    }
+  } else if (f === 'title' || f === 'description' || f === 'pickupOverride' || f === 'deliveryOverride') {
+    const prev = product[f];
+    const val = (op.stringValue ?? '').trim();
+    let next = prev;
+    if (op.mode === 'clear') next = '';
+    else if (op.mode === 'append' && val) next = prev.trim() ? `${prev.trim()}\n${val}` : val;
+    else next = val;
+
+    if (f === 'title' && !next) return;
+    if (next !== prev) {
+      captureProductUndo(product);
+      product[f] = next.slice(0, f === 'description' ? 4500 : 260);
+      product.updatedAt = Date.now();
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'product',
+        label: `Produto: ${clipText(product.title, 36)}`,
+        summary: `${f} atualizado: "${clipText(next, 90)}"`,
+      });
+    }
+  } else {
+    skippedNotes.push(`Campo de produto desconhecido: "${op.targetField}"`);
+  }
+}
+
 export function applyCoachOperations(
   draft: ExtensionStorageState,
   operations: CoachOperation[]
@@ -597,7 +1196,6 @@ export function applyCoachOperations(
       undoSnapshot.sellerProfile = structuredClone(draft.sellerProfile);
     }
   };
-
   const captureStyleUndo = () => {
     if (!undoSnapshot.styleLearning) {
       undoSnapshot.styleLearning = {
@@ -609,7 +1207,6 @@ export function applyCoachOperations(
       };
     }
   };
-
   const ensureStyleProfile = (): SellerStyleProfile => {
     captureStyleUndo();
     if (!draft.styleLearning.profile) {
@@ -621,13 +1218,11 @@ export function applyCoachOperations(
     draft.styleLearning.profile.lastUpdatedAt = Date.now();
     return draft.styleLearning.profile;
   };
-
   const captureRulesUndo = () => {
     if (!undoSnapshot.rules) {
       undoSnapshot.rules = structuredClone(draft.rules);
     }
   };
-
   const captureProductUndo = (product: ProductItem) => {
     if (!productUndoMap.has(product.id)) {
       const { pdfDocuments: _pdfs, ...rest } = product;
@@ -638,713 +1233,22 @@ export function applyCoachOperations(
     }
   };
 
+  const ctx: OpContext = {
+    draft,
+    appliedChanges,
+    skippedNotes,
+    captureProfileUndo,
+    captureStyleUndo,
+    ensureStyleProfile,
+    captureRulesUndo,
+    captureProductUndo,
+  };
+
   for (const op of operations) {
-    switch (op.op) {
-      case 'style_set_summary': {
-        captureStyleUndo();
-        const nextVal = op.mode === 'clear' ? '' : (op.stringValue ?? '').slice(0, 420);
-        const prevVal = draft.styleLearning.profile?.summary ?? '';
-        if (nextVal !== prevVal) {
-          const p = ensureStyleProfile();
-          p.summary = nextVal;
-          appliedChanges.push({
-            id: crypto.randomUUID(),
-            domain: 'style',
-            label: 'Resumo da forma de falar',
-            summary: nextVal ? `Atualizado: "${clipText(nextVal, 90)}"` : 'Resumo limpo',
-            beforePreview: prevVal || undefined,
-            afterPreview: nextVal || undefined,
-          });
-        }
-        break;
-      }
-
-      case 'style_set_mechanics': {
-        const field = op.targetField as keyof SellerStyleWritingMechanics;
-        if (field === 'avgLength') {
-          const v = op.stringValue as SellerStyleWritingMechanics['avgLength'];
-          if (v === 'very_short' || v === 'short' || v === 'medium') {
-            captureStyleUndo();
-            const prev = draft.styleLearning.profile?.writingMechanics.avgLength;
-            if (prev !== v) {
-              const p = ensureStyleProfile();
-              p.writingMechanics.avgLength = v;
-              appliedChanges.push({
-                id: crypto.randomUUID(),
-                domain: 'style',
-                label: 'Tamanho das respostas',
-                summary: `Alterado para "${v}"`,
-                beforePreview: prev,
-                afterPreview: v,
-              });
-            }
-          } else {
-            skippedNotes.push(`Valor inválido para avgLength: "${op.stringValue}"`);
-          }
-        } else if (field === 'capitalization') {
-          const v = op.stringValue as SellerStyleWritingMechanics['capitalization'];
-          if (v === 'standard' || v === 'relaxed_lowercase' || v === 'mixed') {
-            captureStyleUndo();
-            const prev = draft.styleLearning.profile?.writingMechanics.capitalization;
-            if (prev !== v) {
-              const p = ensureStyleProfile();
-              p.writingMechanics.capitalization = v;
-              appliedChanges.push({
-                id: crypto.randomUUID(),
-                domain: 'style',
-                label: 'Uso de maiúsculas/minúsculas',
-                summary: `Alterado para "${v}"`,
-                beforePreview: prev,
-                afterPreview: v,
-              });
-            }
-          } else {
-            skippedNotes.push(`Valor inválido para capitalization: "${op.stringValue}"`);
-          }
-        } else if (field === 'punctuationStyle') {
-          captureStyleUndo();
-          const next = op.mode === 'clear' ? '' : (op.stringValue ?? '').slice(0, 180);
-          const prev = draft.styleLearning.profile?.writingMechanics.punctuationStyle ?? '';
-          if (next !== prev) {
-            const p = ensureStyleProfile();
-            p.writingMechanics.punctuationStyle = next;
-            appliedChanges.push({
-              id: crypto.randomUUID(),
-              domain: 'style',
-              label: 'Pontuação e ritmo',
-              summary: next ? `Definido como: "${clipText(next, 90)}"` : 'Pontuação limpa',
-              beforePreview: prev || undefined,
-              afterPreview: next || undefined,
-            });
-          }
-        } else if (field === 'emojiUsage') {
-          const v = op.stringValue as SellerStyleWritingMechanics['emojiUsage'];
-          if (v === 'none' || v === 'rare' || v === 'moderate') {
-            captureStyleUndo();
-            const prev = draft.styleLearning.profile?.writingMechanics.emojiUsage;
-            if (prev !== v) {
-              const p = ensureStyleProfile();
-              p.writingMechanics.emojiUsage = v;
-              appliedChanges.push({
-                id: crypto.randomUUID(),
-                domain: 'style',
-                label: 'Uso de emojis no estilo',
-                summary: `Alterado para "${v}"`,
-                beforePreview: prev,
-                afterPreview: v,
-              });
-            }
-          }
-        } else if (field === 'usesShortBursts') {
-          const b = parseBooleanValue(op);
-          if (b !== null) {
-            captureStyleUndo();
-            const prev = draft.styleLearning.profile?.writingMechanics.usesShortBursts;
-            if (prev !== b) {
-              const p = ensureStyleProfile();
-              p.writingMechanics.usesShortBursts = b;
-              appliedChanges.push({
-                id: crypto.randomUUID(),
-                domain: 'style',
-                label: 'Envio em mensagens curtas separadas',
-                summary: b ? 'Ativado (2–3 bolhas curtas)' : 'Desativado',
-              });
-            }
-          }
-        } else if (field === 'favoriteEmojis') {
-          captureStyleUndo();
-          const current = draft.styleLearning.profile?.writingMechanics.favoriteEmojis ?? [];
-          const { next, changed } = updateStringArray(current, op, 12, 6);
-          if (changed) {
-            const p = ensureStyleProfile();
-            p.writingMechanics.favoriteEmojis = next;
-            appliedChanges.push({
-              id: crypto.randomUUID(),
-              domain: 'style',
-              label: 'Emojis favoritos',
-              summary: next.length > 0 ? next.join(' ') : 'Lista limpa',
-            });
-          }
-        } else {
-          skippedNotes.push(`Campo desconhecido em style_set_mechanics: "${op.targetField}"`);
-        }
-        break;
-      }
-
-      case 'style_update_list': {
-        const listField = op.targetField as
-          | 'greetings'
-          | 'closings'
-          | 'vocabularyAndSlang'
-          | 'avoidPhrases'
-          | 'styleGuidelines';
-        if (!STYLE_LIST_LABELS[listField]) {
-          skippedNotes.push(`Lista de estilo desconhecida: "${op.targetField}"`);
-          break;
-        }
-        captureStyleUndo();
-        const current = draft.styleLearning.profile?.[listField] ?? [];
-        const maxCount = listField === 'vocabularyAndSlang' ? 20 : listField === 'styleGuidelines' ? 14 : 12;
-        const { next, changed } = updateStringArray(current, op, 220, maxCount);
-        if (changed) {
-          const p = ensureStyleProfile();
-          p[listField] = next;
-          const items = getItemsFromOp(op);
-          const actionLabel =
-            op.mode === 'remove'
-              ? `Removido: ${items.join(', ')}`
-              : op.mode === 'clear'
-                ? 'Lista limpa'
-                : op.mode === 'replace'
-                  ? `Definido (${next.length} itens)`
-                  : `Adicionado: ${items.join(', ')}`;
-          appliedChanges.push({
-            id: crypto.randomUUID(),
-            domain: 'style',
-            label: STYLE_LIST_LABELS[listField],
-            summary: clipText(actionLabel, 140),
-            beforePreview: current.join(', ') || undefined,
-            afterPreview: next.join(', ') || undefined,
-          });
-        }
-        break;
-      }
-
-      case 'style_set_situation': {
-        const field = op.targetField as keyof SellerStyleSituationalPatterns;
-        if (!SITUATION_LABELS[field]) {
-          skippedNotes.push(`Situação desconhecida: "${op.targetField}"`);
-          break;
-        }
-        captureStyleUndo();
-        const prev = draft.styleLearning.profile?.situationalPatterns[field] ?? '';
-        const next = op.mode === 'clear' ? '' : (op.stringValue ?? '').slice(0, 220);
-        if (prev !== next) {
-          const p = ensureStyleProfile();
-          p.situationalPatterns[field] = next;
-          appliedChanges.push({
-            id: crypto.randomUUID(),
-            domain: 'style',
-            label: SITUATION_LABELS[field],
-            summary: next ? clipText(next, 120) : 'Padrão removido',
-            beforePreview: prev || undefined,
-            afterPreview: next || undefined,
-          });
-        }
-        break;
-      }
-
-      case 'style_update_custom_notes': {
-        captureStyleUndo();
-        const prev = draft.styleLearning.profile?.customNotes ?? '';
-        const val = (op.stringValue ?? '').trim();
-        let next = prev;
-        if (op.mode === 'clear') {
-          next = '';
-        } else if (op.mode === 'replace') {
-          next = val.slice(0, 1200);
-        } else {
-          // append sem duplicar linha idêntica
-          if (val) {
-            const existingLines = prev
-              .split('\n')
-              .map((l) => l.trim().toLowerCase())
-              .filter(Boolean);
-            if (!existingLines.includes(val.toLowerCase())) {
-              next = (prev.trim() ? `${prev.trim()}\n${val}` : val).slice(0, 1200);
-            }
-          }
-        }
-        if (next !== prev) {
-          const p = ensureStyleProfile();
-          p.customNotes = next;
-          appliedChanges.push({
-            id: crypto.randomUUID(),
-            domain: 'style',
-            label: 'Notas fixas do vendedor',
-            summary: next ? `Atualizado: "${clipText(val || next, 110)}"` : 'Notas limpas',
-            beforePreview: prev || undefined,
-            afterPreview: next || undefined,
-          });
-        }
-        break;
-      }
-
-      case 'style_add_example': {
-        const buyer = (op.exampleBuyer ?? '').trim().slice(0, 220);
-        const seller = (op.exampleSeller ?? '').trim().slice(0, 320);
-        const situation = (op.exampleSituation || 'atendimento').trim().slice(0, 60);
-        if (buyer.length < 2 || seller.length < 2) {
-          skippedNotes.push('Exemplo de estilo ignorado (falta mensagem do comprador ou do vendedor).');
-          break;
-        }
-        captureStyleUndo();
-        const p = ensureStyleProfile();
-        const duplicate = p.fewShotExamples.some(
-          (e) =>
-            e.buyerMessage.toLowerCase() === buyer.toLowerCase() &&
-            e.sellerReply.toLowerCase() === seller.toLowerCase()
-        );
-        if (!duplicate) {
-          p.fewShotExamples = [
-            ...p.fewShotExamples.slice(-7),
-            {
-              id: crypto.randomUUID(),
-              situation,
-              buyerMessage: buyer,
-              sellerReply: seller,
-            },
-          ];
-          appliedChanges.push({
-            id: crypto.randomUUID(),
-            domain: 'style',
-            label: 'Exemplo de referência',
-            summary: `[${situation}] "${clipText(seller, 80)}"`,
-          });
-        }
-        break;
-      }
-
-      case 'style_remove_example': {
-        if (!draft.styleLearning.profile || draft.styleLearning.profile.fewShotExamples.length === 0) {
-          break;
-        }
-        captureStyleUndo();
-        const prevList = draft.styleLearning.profile.fewShotExamples;
-        let nextList = prevList;
-        if (op.mode === 'clear') {
-          nextList = [];
-        } else {
-          const query = (op.stringValue || op.exampleSeller || op.exampleBuyer || '')
-            .trim()
-            .toLowerCase();
-          const indexNum = Number(query);
-          if (Number.isInteger(indexNum) && indexNum >= 1 && indexNum <= prevList.length) {
-            nextList = prevList.filter((_, idx) => idx !== indexNum - 1);
-          } else if (query) {
-            nextList = prevList.filter(
-              (ex) =>
-                !ex.buyerMessage.toLowerCase().includes(query) &&
-                !ex.sellerReply.toLowerCase().includes(query) &&
-                !ex.situation.toLowerCase().includes(query)
-            );
-          }
-        }
-        if (nextList.length !== prevList.length) {
-          const p = ensureStyleProfile();
-          p.fewShotExamples = nextList;
-          appliedChanges.push({
-            id: crypto.randomUUID(),
-            domain: 'style',
-            label: 'Exemplos de referência',
-            summary: `${prevList.length - nextList.length} exemplo(s) removido(s)`,
-          });
-        }
-        break;
-      }
-
-      case 'style_set_setting': {
-        if (op.targetField === 'splitMessagesMode') {
-          const v = op.stringValue as SplitMessagesMode;
-          if (v === 'auto_by_style' || v === 'always' || v === 'never') {
-            if (draft.styleLearning.splitMessagesMode !== v) {
-              captureStyleUndo();
-              const prev = draft.styleLearning.splitMessagesMode;
-              draft.styleLearning.splitMessagesMode = v;
-              const labels: Record<SplitMessagesMode, string> = {
-                auto_by_style: 'Seguir personalidade',
-                always: 'Sempre separar bolhas',
-                never: 'Bloco único',
-              };
-              appliedChanges.push({
-                id: crypto.randomUUID(),
-                domain: 'style',
-                label: 'Mensagens separadas (bolhas)',
-                summary: `Alterado para "${labels[v]}"`,
-                beforePreview: labels[prev],
-                afterPreview: labels[v],
-              });
-            }
-          }
-        } else if (
-          op.targetField === 'applyToReplies' ||
-          op.targetField === 'autoCaptureEnabled' ||
-          op.targetField === 'autoStudyEnabled'
-        ) {
-          const b = parseBooleanValue(op);
-          const key = op.targetField;
-          if (b !== null && draft.styleLearning[key] !== b) {
-            captureStyleUndo();
-            draft.styleLearning[key] = b;
-            const labelMap = {
-              applyToReplies: 'Aplicar estilo aprendido',
-              autoCaptureEnabled: 'Captura automática de mensagens',
-              autoStudyEnabled: 'Re-estudo automático de estilo',
-            };
-            appliedChanges.push({
-              id: crypto.randomUUID(),
-              domain: 'style',
-              label: labelMap[key],
-              summary: b ? 'Ativado' : 'Desativado',
-            });
-          }
-        } else {
-          skippedNotes.push(`Configuração de estilo desconhecida: "${op.targetField}"`);
-        }
-        break;
-      }
-
-      case 'profile_set_field': {
-        const f = op.targetField as keyof SellerProfile;
-        if (f === 'allowEmojis' || f === 'allowWhatsappInChat') {
-          const b = parseBooleanValue(op);
-          if (b !== null && draft.sellerProfile[f] !== b) {
-            captureProfileUndo();
-            draft.sellerProfile[f] = b;
-            appliedChanges.push({
-              id: crypto.randomUUID(),
-              domain: 'profile',
-              label:
-                f === 'allowEmojis'
-                  ? 'Permitir emojis (Perfil)'
-                  : 'Permitir WhatsApp/telefone no chat',
-              summary:
-                f === 'allowEmojis'
-                  ? b
-                    ? 'Permitido (até 1 emoji leve)'
-                    : 'Desativado (sem emojis)'
-                  : b
-                    ? 'Liberado para atendimento no chat'
-                    : 'Bloqueado (vai para revisão)',
-            });
-          }
-        } else if (f === 'toneOfVoice') {
-          const v = op.stringValue as ToneOfVoice;
-          if (v === 'friendly' || v === 'direct' || v === 'professional') {
-            if (draft.sellerProfile.toneOfVoice !== v) {
-              captureProfileUndo();
-              const prev = draft.sellerProfile.toneOfVoice;
-              draft.sellerProfile.toneOfVoice = v;
-              appliedChanges.push({
-                id: crypto.randomUUID(),
-                domain: 'profile',
-                label: 'Tom de voz global',
-                summary: `Alterado para "${v}"`,
-                beforePreview: prev,
-                afterPreview: v,
-              });
-            }
-          }
-        } else if (
-          f === 'sellerName' ||
-          f === 'cityAndNeighborhood' ||
-          f === 'pickupRules' ||
-          f === 'deliveryRules' ||
-          f === 'paymentMethods' ||
-          f === 'availabilityHours' ||
-          f === 'whatsappNumber' ||
-          f === 'generalRules'
-        ) {
-          const prev = draft.sellerProfile[f];
-          const val = op.stringValue ?? '';
-          let next = prev;
-          if (op.mode === 'clear') next = '';
-          else if (op.mode === 'append' && val) next = prev.trim() ? `${prev.trim()}\n${val}` : val;
-          else next = val;
-
-          if (next !== prev) {
-            captureProfileUndo();
-            draft.sellerProfile[f] = next;
-            if (f === 'whatsappNumber' && next.trim() && !draft.sellerProfile.allowWhatsappInChat) {
-              draft.sellerProfile.allowWhatsappInChat = true;
-            }
-            const labels: Record<string, string> = {
-              sellerName: 'Nome do vendedor',
-              cityAndNeighborhood: 'Cidade e bairro',
-              pickupRules: 'Regras de retirada',
-              deliveryRules: 'Regras de entrega',
-              paymentMethods: 'Formas de pagamento',
-              availabilityHours: 'Horários disponíveis',
-              whatsappNumber: 'WhatsApp / telefone para chat',
-              generalRules: 'Regras gerais para a IA',
-            };
-            appliedChanges.push({
-              id: crypto.randomUUID(),
-              domain: 'profile',
-              label: labels[f],
-              summary: next ? clipText(next, 120) : 'Campo limpo',
-              beforePreview: prev || undefined,
-              afterPreview: next || undefined,
-            });
-          }
-        } else {
-          skippedNotes.push(`Campo de perfil desconhecido: "${op.targetField}"`);
-        }
-        break;
-      }
-
-      case 'rules_set_field': {
-        const f = op.targetField as keyof AutomationRules;
-        const boolFields = new Set<keyof AutomationRules>([
-          'enabled',
-          'pauseOnHumanTakeover',
-          'escalateOnMediaOnly',
-          'escalateOnExternalLinks',
-          'escalateOnTradeOffers',
-          'autoScanUnreadThreads',
-          'activeHoursEnabled',
-        ]);
-        const numBounds: Partial<Record<keyof AutomationRules, [number, number]>> = {
-          debounceSeconds: [1, 90],
-          globalCooldownSeconds: [2, 300],
-          maxAutoRepliesPerThread: [1, 15],
-          minTypingDelayMs: [200, 15000],
-          maxTypingDelayMs: [1000, 20000],
-          humanTakeoverHours: [1, 168],
-        };
-
-        if (boolFields.has(f)) {
-          const b = parseBooleanValue(op);
-          if (b !== null && draft.rules[f] !== b) {
-            captureRulesUndo();
-            (draft.rules[f] as boolean) = b;
-            appliedChanges.push({
-              id: crypto.randomUUID(),
-              domain: 'rules',
-              label: `Regra: ${f}`,
-              summary: b ? 'Ativado' : 'Desativado',
-            });
-          }
-        } else if (f === 'mode') {
-          const v = op.stringValue;
-          if ((v === 'draft_only' || v === 'auto_with_triage') && draft.rules.mode !== v) {
-            captureRulesUndo();
-            draft.rules.mode = v;
-            appliedChanges.push({
-              id: crypto.randomUUID(),
-              domain: 'rules',
-              label: 'Modo de operação',
-              summary: v === 'draft_only' ? 'Rascunho (revisão manual)' : 'Automático com triagem',
-            });
-          }
-        } else if (f === 'confidenceThreshold') {
-          const n = parseNumberValue(op);
-          if (n !== null) {
-            const normalized = n > 1 && n <= 100 ? n / 100 : n;
-            const clamped = Number(Math.min(0.95, Math.max(0.5, normalized)).toFixed(2));
-            if (draft.rules.confidenceThreshold !== clamped) {
-              captureRulesUndo();
-              draft.rules.confidenceThreshold = clamped;
-              appliedChanges.push({
-                id: crypto.randomUUID(),
-                domain: 'rules',
-                label: 'Confiança mínima',
-                summary: `${Math.round(clamped * 100)}%`,
-              });
-            }
-          }
-        } else if (f in numBounds) {
-          const n = parseNumberValue(op);
-          const bounds = numBounds[f]!;
-          if (n !== null) {
-            let clamped = clampInt(n, bounds[0], bounds[1]);
-            if (f === 'maxTypingDelayMs') {
-              clamped = Math.max(draft.rules.minTypingDelayMs, clamped);
-            }
-            if (draft.rules[f] !== clamped) {
-              captureRulesUndo();
-              (draft.rules[f] as number) = clamped;
-              appliedChanges.push({
-                id: crypto.randomUUID(),
-                domain: 'rules',
-                label: `Regra: ${f}`,
-                summary: `Ajustado para ${clamped}`,
-              });
-            }
-          }
-        } else if (f === 'activeHoursStart' || f === 'activeHoursEnd') {
-          const v = (op.stringValue ?? '').trim();
-          if (isValidTimeHHMM(v) && draft.rules[f] !== v) {
-            captureRulesUndo();
-            draft.rules[f] = v;
-            appliedChanges.push({
-              id: crypto.randomUUID(),
-              domain: 'rules',
-              label: f === 'activeHoursStart' ? 'Início do horário ativo' : 'Fim do horário ativo',
-              summary: v,
-            });
-          }
-        } else {
-          skippedNotes.push(`Regra de automação desconhecida ou não editável: "${op.targetField}"`);
-        }
-        break;
-      }
-
-      case 'product_set_field': {
-        const product = resolveProduct(draft.products, op.productRef ?? '');
-        if (!product) {
-          skippedNotes.push(`Produto não encontrado para ajuste: "${op.productRef}"`);
-          break;
-        }
-        const f = op.targetField;
-        if (f === 'status') {
-          const v = op.stringValue as ProductStatus;
-          if ((v === 'available' || v === 'reserved' || v === 'sold') && product.status !== v) {
-            captureProductUndo(product);
-            product.status = v;
-            product.updatedAt = Date.now();
-            appliedChanges.push({
-              id: crypto.randomUUID(),
-              domain: 'product',
-              label: `Produto: ${clipText(product.title, 36)}`,
-              summary: `Status alterado para "${v}"`,
-            });
-          }
-        } else if (f === 'minPricePolicy') {
-          const v = op.stringValue as MinPricePolicy;
-          if (
-            (v === 'never_reveal_auto' || v === 'counter_offer' || v === 'only_if_asked') &&
-            product.minPricePolicy !== v
-          ) {
-            captureProductUndo(product);
-            product.minPricePolicy = v;
-            product.updatedAt = Date.now();
-            appliedChanges.push({
-              id: crypto.randomUUID(),
-              domain: 'product',
-              label: `Produto: ${clipText(product.title, 36)}`,
-              summary: `Política de mínimo alterada para "${v}"`,
-            });
-          }
-        } else if (f === 'listedPrice' || f === 'minPrice') {
-          if (op.mode === 'clear') {
-            if (product[f] !== undefined) {
-              captureProductUndo(product);
-              product[f] = undefined;
-              product.updatedAt = Date.now();
-              appliedChanges.push({
-                id: crypto.randomUUID(),
-                domain: 'product',
-                label: `Produto: ${clipText(product.title, 36)}`,
-                summary: `${f === 'listedPrice' ? 'Preço anunciado' : 'Valor mínimo'} removido`,
-              });
-            }
-          } else {
-            const n = parseNumberValue(op);
-            if (n !== null && n >= 0 && product[f] !== n) {
-              captureProductUndo(product);
-              product[f] = Number(n.toFixed(2));
-              product.updatedAt = Date.now();
-              appliedChanges.push({
-                id: crypto.randomUUID(),
-                domain: 'product',
-                label: `Produto: ${clipText(product.title, 36)}`,
-                summary: `${f === 'listedPrice' ? 'Preço' : 'Valor mínimo'}: R$ ${product[f]}`,
-              });
-            }
-          }
-        } else if (f === 'matchKeywords') {
-          const { next, changed } = updateStringArray(product.matchKeywords, op, 90, 12);
-          if (changed) {
-            captureProductUndo(product);
-            product.matchKeywords = next;
-            product.updatedAt = Date.now();
-            appliedChanges.push({
-              id: crypto.randomUUID(),
-              domain: 'product',
-              label: `Produto: ${clipText(product.title, 36)}`,
-              summary: `Palavras-chave atualizadas (${next.length})`,
-            });
-          }
-        } else if (
-          f === 'title' ||
-          f === 'description' ||
-          f === 'pickupOverride' ||
-          f === 'deliveryOverride'
-        ) {
-          const prev = product[f];
-          const val = (op.stringValue ?? '').trim();
-          let next = prev;
-          if (op.mode === 'clear') next = '';
-          else if (op.mode === 'append' && val) next = prev.trim() ? `${prev.trim()}\n${val}` : val;
-          else next = val;
-
-          if (f === 'title' && !next) break;
-          if (next !== prev) {
-            captureProductUndo(product);
-            product[f] = next.slice(0, f === 'description' ? 4500 : 260);
-            product.updatedAt = Date.now();
-            appliedChanges.push({
-              id: crypto.randomUUID(),
-              domain: 'product',
-              label: `Produto: ${clipText(product.title, 36)}`,
-              summary: `${f} atualizado: "${clipText(next, 90)}"`,
-            });
-          }
-        } else {
-          skippedNotes.push(`Campo de produto desconhecido: "${op.targetField}"`);
-        }
-        break;
-      }
-
-      case 'product_upsert_faq': {
-        const product = resolveProduct(draft.products, op.productRef ?? '');
-        if (!product) {
-          skippedNotes.push(`Produto não encontrado para FAQ: "${op.productRef}"`);
-          break;
-        }
-        const q = (op.faqQuestion ?? '').trim().slice(0, 180);
-        const a = (op.faqAnswer ?? '').trim().slice(0, 420);
-        if (!q || !a) {
-          skippedNotes.push('FAQ ignorado (pergunta ou resposta vazia).');
-          break;
-        }
-        captureProductUndo(product);
-        const idx = product.faqs.findIndex(
-          (f) => f.question.trim().toLowerCase() === q.toLowerCase()
-        );
-        if (idx >= 0) {
-          product.faqs[idx] = { ...product.faqs[idx], question: q, answer: a };
-        } else {
-          product.faqs.push({ id: crypto.randomUUID(), question: q, answer: a });
-        }
-        product.updatedAt = Date.now();
-        appliedChanges.push({
-          id: crypto.randomUUID(),
-          domain: 'product',
-          label: `FAQ · ${clipText(product.title, 32)}`,
-          summary: `${idx >= 0 ? 'Atualizado' : 'Adicionado'}: "${clipText(q, 60)}" → "${clipText(a, 60)}"`,
-        });
-        break;
-      }
-
-      case 'product_remove_faq': {
-        const product = resolveProduct(draft.products, op.productRef ?? '');
-        if (!product) {
-          skippedNotes.push(`Produto não encontrado para remover FAQ: "${op.productRef}"`);
-          break;
-        }
-        const query = (op.faqQuestion || op.stringValue || '').trim().toLowerCase();
-        if (!query) break;
-        const nextFaqs = product.faqs.filter(
-          (f) =>
-            !f.question.toLowerCase().includes(query) && !f.answer.toLowerCase().includes(query)
-        );
-        if (nextFaqs.length !== product.faqs.length) {
-          captureProductUndo(product);
-          const removedCount = product.faqs.length - nextFaqs.length;
-          product.faqs = nextFaqs;
-          product.updatedAt = Date.now();
-          appliedChanges.push({
-            id: crypto.randomUUID(),
-            domain: 'product',
-            label: `FAQ · ${clipText(product.title, 32)}`,
-            summary: `${removedCount} FAQ(s) removido(s)`,
-          });
-        }
-        break;
-      }
-    }
+    if (op.op.startsWith('style_')) applyStyleOperation(ctx, op);
+    else if (op.op === 'profile_set_field') applyProfileOperation(ctx, op);
+    else if (op.op === 'rules_set_field') applyRulesOperation(ctx, op);
+    else if (op.op.startsWith('product_')) applyProductOperation(ctx, op);
   }
 
   if (productUndoMap.size > 0) {
@@ -1415,42 +1319,18 @@ export async function runCoachChatTurn(
   userMessage: string,
   fetchImpl: typeof fetch = fetch
 ): Promise<CoachTurnResult> {
-  const prompt = buildCoachPrompt(state, userMessage);
-
-  const callModel = (activePrompt: BuiltPrompt, maxTokens: number) =>
-    generateStructuredJson(
-      state.provider,
-      activePrompt,
-      {
-        openRouterSchema: COACH_OPENROUTER_SCHEMA,
-        geminiSchema: COACH_GEMINI_SCHEMA,
-        maxTokens,
-        temperature: 0.25,
-      },
-      fetchImpl
-    );
-
-  const first = await callModel(prompt, 2200);
-  try {
-    const parsed = parseCoachResponseJson(first.text, { allowPlainTextFallback: false });
-    parsed.usage = first.usage;
-    return parsed;
-  } catch {
-    const retryPrompt: BuiltPrompt = {
-      systemPrompt: `${prompt.systemPrompt}\n\nATENÇÃO CRÍTICA: Sua resposta anterior falhou no parser JSON. Responda AGORA exclusivamente com um único objeto JSON válido começando com { e terminando com }, no formato {"reply":"...","operations":[]}, sem <think>, sem markdown e sem texto fora do JSON.`,
-      userPrompt: prompt.userPrompt,
-      history: prompt.history,
-    };
-    const second = await callModel(retryPrompt, 2400);
-    const parsed = parseCoachResponseJson(second.text, { allowPlainTextFallback: true });
-    parsed.usage = {
-      promptTokens:
-        (first.usage?.promptTokens ?? 0) + (second.usage?.promptTokens ?? 0) || undefined,
-      completionTokens:
-        (first.usage?.completionTokens ?? 0) + (second.usage?.completionTokens ?? 0) || undefined,
-      totalTokens:
-        (first.usage?.totalTokens ?? 0) + (second.usage?.totalTokens ?? 0) || undefined,
-    };
-    return parsed;
-  }
+  return generateParsedJsonWithRetry({
+    providerConfig: state.provider,
+    prompt: buildCoachPrompt(state, userMessage),
+    openRouterSchema: COACH_OPENROUTER_SCHEMA,
+    geminiSchema: COACH_GEMINI_SCHEMA,
+    maxTokens: 2200,
+    retryMaxTokens: 2400,
+    temperature: 0.25,
+    retryInstruction:
+      'ATENÇÃO CRÍTICA: Sua resposta anterior falhou no parser JSON. Responda AGORA exclusivamente com um único objeto JSON válido começando com { e terminando com }, no formato {"reply":"...","operations":[]}, sem <think>, sem markdown e sem texto fora do JSON.',
+    parse: (rawText, isRetry) =>
+      parseCoachResponseJson(rawText, { allowPlainTextFallback: isRetry }),
+    fetchImpl,
+  });
 }

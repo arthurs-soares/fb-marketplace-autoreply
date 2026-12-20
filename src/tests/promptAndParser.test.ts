@@ -86,6 +86,15 @@ describe('jsonParser', () => {
     expect(capped.replyMessages).toEqual(['msg 1', 'msg 2', 'msg 3 msg 4']);
     expect(capped.replyText).toBe('msg 1\nmsg 2\nmsg 3 msg 4');
   });
+
+  it('remove blocos <think> e tolera vírgula trailing em parseDecisionJson', () => {
+    const raw =
+      '<think>analisando mensagem</think>\n{"action":"reply","confidence":0.9,"intent":"availability","replyMessages":["Sim, disponível!",],"reason":"ok",}';
+    const parsed = parseDecisionJson(raw);
+    expect(parsed.action).toBe('reply');
+    expect(parsed.replyMessages).toEqual(['Sim, disponível!']);
+    expect(parsed.confidence).toBe(0.9);
+  });
 });
 
 describe('promptBuilder', () => {

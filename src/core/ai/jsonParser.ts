@@ -20,7 +20,11 @@ export interface ParsedDecisionResult {
   repaired: boolean;
 }
 
-function extractBalancedJsonObject(raw: string): string | null {
+export function stripThinkBlocks(raw: string): string {
+  return raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+}
+
+export function extractBalancedJsonObject(raw: string): string | null {
   const start = raw.indexOf('{');
   if (start === -1) return null;
 
@@ -55,7 +59,7 @@ function extractBalancedJsonObject(raw: string): string | null {
   return null;
 }
 
-function unescapePartialJsonString(raw: string): string {
+export function unescapePartialJsonString(raw: string): string {
   return raw
     .replace(/\\n/g, '\n')
     .replace(/\\r/g, '')
@@ -63,6 +67,116 @@ function unescapePartialJsonString(raw: string): string {
     .replace(/\\"/g, '"')
     .replace(/\\\\/g, '\\')
     .trim();
+}
+
+/**
+ * Escapa quebras de linha/tabs crus dentro de strings JSON e remove vírgulas extras antes de } ou ].
+ */
+export function sanitizeJsonText(raw: string): string {
+  const noThink = stripThinkBlocks(raw);
+  let out = '';
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < noThink.length; i++) {
+    const ch = noThink[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+        out += ch;
+        continue;
+      }
+      if (ch === '\\') {
+        escaped = true;
+        out += ch;
+        continue;
+      }
+      if (ch === '"') {
+        inString = false;
+        out += ch;
+        continue;
+      }
+      if (ch === '\n') {
+        out += '\\n';
+        continue;
+      }
+      if (ch === '\r') continue;
+      if (ch === '\t') {
+        out += '\\t';
+        continue;
+      }
+      out += ch;
+    } else {
+      if (ch === '"') inString = true;
+      out += ch;
+    }
+  }
+
+  return out.replace(/,\s*([}\]])/g, '$1').trim();
+}
+
+export function parseLlmJsonObject(rawText: string): {
+  obj: Record<string, unknown> | null;
+  candidate: string;
+  rawCandidate: string;
+  noThink: string;
+} {
+  const noThink = stripThinkBlocks(rawText);
+  const fencedMatch = noThink.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const rawCandidate = (fencedMatch ? fencedMatch[1] : noThink).trim();
+  const candidate = sanitizeJsonText(rawCandidate);
+
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(candidate);
+  } catch {
+    const balanced = extractBalancedJsonObject(candidate);
+    if (balanced) {
+      try {
+        parsed = JSON.parse(sanitizeJsonText(balanced));
+      } catch {
+        parsed = null;
+      }
+    }
+  }
+
+  const obj =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+
+  return { obj, candidate, rawCandidate, noThink };
+}
+
+export function dedupeStringList(
+  raw: unknown,
+  maxItems = 30,
+  maxLen = 220,
+  minLen = 1
+): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().slice(0, maxLen);
+    if (clean.length < minLen) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+export function capReplyBubbles(messages: string[], maxBubbles = 3, joiner = ' '): string[] {
+  const cleaned = messages.map((s) => s.trim()).filter(Boolean);
+  if (cleaned.length <= maxBubbles) return cleaned;
+  return [
+    ...cleaned.slice(0, maxBubbles - 1),
+    cleaned.slice(maxBubbles - 1).join(joiner).trim(),
+  ];
 }
 
 /**
@@ -112,24 +226,14 @@ const MAX_REPLY_BUBBLES = 3;
 
 function normalizeReplyMessagesList(raw: unknown, fallbackText: string | null): string[] {
   const cleaned = Array.isArray(raw)
-    ? raw
-        .filter((v): v is string => typeof v === 'string')
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0)
+    ? raw.filter((v): v is string => typeof v === 'string').map((s) => s.trim()).filter(Boolean)
     : [];
 
   if (cleaned.length === 0) {
     return fallbackText ? [fallbackText] : [];
   }
-  if (cleaned.length <= MAX_REPLY_BUBBLES) {
-    return cleaned;
-  }
   // Preserva todo o conteúdo unindo excedentes na 3ª bolha para nunca perder informação
-  return [
-    cleaned[0],
-    cleaned[1],
-    cleaned.slice(2).join(' ').trim(),
-  ];
+  return capReplyBubbles(cleaned, MAX_REPLY_BUBBLES, ' ');
 }
 
 function normalizeParsedObject(obj: Record<string, unknown>): AIReplyDecision {
@@ -204,41 +308,24 @@ export function parseDecisionDetailed(rawText: string): ParsedDecisionResult {
     };
   }
 
-  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fencedMatch ? fencedMatch[1].trim() : trimmed;
-
-  let parsed: unknown = null;
-  let strictValid = false;
+  const { obj: parsedStrict, candidate, rawCandidate } = parseLlmJsonObject(trimmed);
+  let parsed: Record<string, unknown> | null = parsedStrict;
+  let strictValid = Boolean(parsedStrict);
   let repaired = false;
 
-  try {
-    parsed = JSON.parse(candidate);
-    strictValid = true;
-  } catch {
-    const extracted = extractBalancedJsonObject(candidate);
-    if (extracted) {
-      try {
-        parsed = JSON.parse(extracted);
-        strictValid = true;
-      } catch {
-        parsed = null;
-      }
-    }
-
-    if (!parsed) {
-      const recovered = tryRecoverTruncatedJson(candidate);
-      if (recovered) {
-        parsed = recovered;
-        repaired = true;
-      }
+  if (!parsed) {
+    const recovered = tryRecoverTruncatedJson(rawCandidate);
+    if (recovered) {
+      parsed = recovered;
+      repaired = true;
     }
   }
 
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+  if (parsed) {
     return {
       strictValid,
       repaired,
-      decision: normalizeParsedObject(parsed as Record<string, unknown>),
+      decision: normalizeParsedObject(parsed),
     };
   }
 

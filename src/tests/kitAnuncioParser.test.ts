@@ -6,6 +6,7 @@ import {
   parseKitAnuncioPdf,
 } from '../core/pdf/kitAnuncioParser';
 import { matchProduct } from '../core/productMatcher';
+import { reconstructPageLines } from '../core/pdf/pdfExtractor';
 import { DEFAULT_SELLER_PROFILE } from '../shared/defaults';
 
 const ATTACK_SHARK_TEXT = `
@@ -157,5 +158,16 @@ describe('kitAnuncioParser & prompt PDF context', () => {
     });
     expect(promptStudied.systemPrompt).not.toContain('=== DOCUMENTOS PDF ANEXADOS AO PRODUTO ===');
     expect(promptStudied.systemPrompt).not.toContain('manual-dpi.pdf');
+  });
+
+  it('reconstrói linhas de PDF com ordenação transitiva mesmo com tokens desalinhados em Y', () => {
+    const items = [
+      { str: 'C', transform: [1, 0, 0, 1, 120, 100] },
+      { str: 'B', transform: [1, 0, 0, 1, 60, 102] },
+      { str: 'A', transform: [1, 0, 0, 1, 10, 101] },
+      { str: 'L2-2', transform: [1, 0, 0, 1, 80, 80] },
+      { str: 'L2-1', transform: [1, 0, 0, 1, 10, 81] },
+    ];
+    expect(reconstructPageLines(items)).toBe('A B C\nL2-1 L2-2');
   });
 });

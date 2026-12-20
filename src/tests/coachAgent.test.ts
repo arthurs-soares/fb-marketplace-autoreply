@@ -350,4 +350,22 @@ describe('coachAgent', () => {
     expect(turn.operations).toHaveLength(1);
     expect(turn.usage?.totalTokens).toBe(210);
   });
+
+  it('ajusta maxTypingDelayMs para cima quando minTypingDelayMs ultrapassa o máximo atual', () => {
+    const state = createDefaultState();
+    state.rules.minTypingDelayMs = 600;
+    state.rules.maxTypingDelayMs = 1400;
+
+    applyCoachOperations(state, [
+      {
+        op: 'rules_set_field',
+        targetField: 'minTypingDelayMs',
+        mode: 'replace',
+        numberValue: 3000,
+      },
+    ]);
+
+    expect(state.rules.minTypingDelayMs).toBe(3000);
+    expect(state.rules.maxTypingDelayMs).toBe(3000);
+  });
 });

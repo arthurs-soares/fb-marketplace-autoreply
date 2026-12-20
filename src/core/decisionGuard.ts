@@ -7,6 +7,7 @@ import type {
   ProductItem,
   SplitMessagesMode,
 } from '../shared/types';
+import { capReplyBubbles } from './ai/jsonParser';
 import { getBrasiliaTimeContext, hasSellerRepliedBefore } from './ai/promptBuilder';
 
 export interface GuardInput {
@@ -240,10 +241,21 @@ export function resolveReplyMessages(
   if (fromArray.length === 0) {
     return fallback ? [fallback] : [];
   }
-  if (fromArray.length <= MAX_BUBBLES) {
-    return fromArray;
-  }
-  return [fromArray[0], fromArray[1], fromArray.slice(2).join(' ').trim()];
+  return capReplyBubbles(fromArray, MAX_BUBBLES, ' ');
+}
+
+export function splitDraftIntoBubbles(text: string, allowSplit: boolean): string[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  if (!allowSplit) return [trimmed];
+
+  const parts = trimmed
+    .split(/\n\s*\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length <= 1) return [trimmed];
+  return capReplyBubbles(parts, MAX_BUBBLES, '\n');
 }
 
 const UNLISTED_ALLOWED_INTENTS = new Set<MessageIntent>([
@@ -302,6 +314,45 @@ export interface PreAiGuardResult {
   guardCode: NonNullable<GuardResult['guardCode']>;
 }
 
+function checkMediaOrRiskEscalation(params: {
+  rules: AutomationRules;
+  lastBuyerMessage: string;
+  lastBuyerHasOnlyMedia: boolean;
+  allowWhatsappInChat: boolean;
+  decisionIntent?: MessageIntent;
+}): PreAiGuardResult | null {
+  if (params.lastBuyerHasOnlyMedia && params.rules.escalateOnMediaOnly) {
+    return {
+      finalAction: 'escalate',
+      reason: 'Comprador enviou apenas mídia (áudio, imagem ou figurinha) sem texto legível.',
+      intent: 'other',
+      guardCode: 'MEDIA_ONLY',
+    };
+  }
+
+  const isScamOrUrl =
+    params.decisionIntent === 'scam_or_spam' ||
+    SCAM_OR_PHISHING_REGEX.test(params.lastBuyerMessage) ||
+    (params.rules.escalateOnExternalLinks && EXTERNAL_URL_REGEX.test(params.lastBuyerMessage));
+  const isBlockedWhatsappRequest =
+    params.rules.escalateOnExternalLinks &&
+    !params.allowWhatsappInChat &&
+    WHATSAPP_CHAT_REGEX.test(params.lastBuyerMessage);
+
+  if (isScamOrUrl || isBlockedWhatsappRequest) {
+    return {
+      finalAction: 'escalate',
+      reason: isBlockedWhatsappRequest
+        ? 'Comprador pediu WhatsApp/telefone (ativar "Permitir WhatsApp no chat" no Perfil para responder automático).'
+        : 'Detectado link externo suspeito ou possível golpe.',
+      intent: isBlockedWhatsappRequest ? 'other' : 'scam_or_spam',
+      guardCode: 'EXTERNAL_LINK_OR_RISK',
+    };
+  }
+
+  return null;
+}
+
 /**
  * Pré-triagem determinística antes de consultar a IA.
  * Economiza 100% dos tokens em casos que sempre seriam escalados pelo decisionGuard.
@@ -315,40 +366,13 @@ export function evaluatePreAiGuard(input: PreAiGuardInput): PreAiGuardResult | n
     allowWhatsappInChat = false,
   } = input;
 
-  if (lastBuyerHasOnlyMedia && rules.escalateOnMediaOnly) {
-    return {
-      finalAction: 'escalate',
-      reason: 'Comprador enviou apenas mídia (áudio, imagem ou figurinha) sem texto legível.',
-      intent: 'other',
-      guardCode: 'MEDIA_ONLY',
-    };
-  }
-
-  const isScamOrUrl =
-    SCAM_OR_PHISHING_REGEX.test(lastBuyerMessage) ||
-    (rules.escalateOnExternalLinks && EXTERNAL_URL_REGEX.test(lastBuyerMessage));
-  if (isScamOrUrl) {
-    return {
-      finalAction: 'escalate',
-      reason: 'Detectado link externo suspeito ou possível golpe.',
-      intent: 'scam_or_spam',
-      guardCode: 'EXTERNAL_LINK_OR_RISK',
-    };
-  }
-
-  const isBlockedWhatsappRequest =
-    rules.escalateOnExternalLinks &&
-    !allowWhatsappInChat &&
-    WHATSAPP_CHAT_REGEX.test(lastBuyerMessage);
-  if (isBlockedWhatsappRequest) {
-    return {
-      finalAction: 'escalate',
-      reason:
-        'Comprador pediu WhatsApp/telefone (ativar "Permitir WhatsApp no chat" no Perfil para responder automático).',
-      intent: 'other',
-      guardCode: 'EXTERNAL_LINK_OR_RISK',
-    };
-  }
+  const mediaOrRisk = checkMediaOrRiskEscalation({
+    rules,
+    lastBuyerMessage,
+    lastBuyerHasOnlyMedia,
+    allowWhatsappInChat,
+  });
+  if (mediaOrRisk) return mediaOrRisk;
 
   if (threadAutoReplyCount >= rules.maxAutoRepliesPerThread) {
     return {
@@ -395,38 +419,22 @@ export function evaluateDecisionGuard(input: GuardInput): GuardResult {
         ? null
         : decision.replyText?.trim() || null;
 
-  // 1. Mídia sem texto (áudio, foto, figurinha) -> revisão humana
-  if (lastBuyerHasOnlyMedia && rules.escalateOnMediaOnly) {
+  // 1 & 2. Mídia sem texto ou link externo / possível golpe / WhatsApp bloqueado
+  const mediaOrRisk = checkMediaOrRiskEscalation({
+    rules,
+    lastBuyerMessage,
+    lastBuyerHasOnlyMedia,
+    allowWhatsappInChat,
+    decisionIntent: decision.intent,
+  });
+  if (mediaOrRisk) {
     return {
       finalAction: 'escalate',
       replyText: resolvedReplyText,
       replyMessages,
-      reason: 'Comprador enviou apenas mídia (áudio, imagem ou figurinha) sem texto legível.',
+      reason: mediaOrRisk.reason,
       overriddenByGuard: decision.action !== 'escalate',
-      guardCode: 'MEDIA_ONLY',
-    };
-  }
-
-  // 2. Link externo / possível golpe (e WhatsApp apenas quando allowWhatsappInChat estiver desativado)
-  const isScamOrUrl =
-    decision.intent === 'scam_or_spam' ||
-    SCAM_OR_PHISHING_REGEX.test(lastBuyerMessage) ||
-    (rules.escalateOnExternalLinks && EXTERNAL_URL_REGEX.test(lastBuyerMessage));
-  const isBlockedWhatsappRequest =
-    rules.escalateOnExternalLinks &&
-    !allowWhatsappInChat &&
-    WHATSAPP_CHAT_REGEX.test(lastBuyerMessage);
-
-  if (isScamOrUrl || isBlockedWhatsappRequest) {
-    return {
-      finalAction: 'escalate',
-      replyText: resolvedReplyText,
-      replyMessages,
-      reason: isBlockedWhatsappRequest
-        ? 'Comprador pediu WhatsApp/telefone (ativar "Permitir WhatsApp no chat" no Perfil para responder automático).'
-        : 'Detectado link externo suspeito ou possível golpe.',
-      overriddenByGuard: decision.action !== 'escalate',
-      guardCode: 'EXTERNAL_LINK_OR_RISK',
+      guardCode: mediaOrRisk.guardCode,
     };
   }
 

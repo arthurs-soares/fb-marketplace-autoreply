@@ -53,6 +53,19 @@ export function extractListingId(input?: string | null): string | undefined {
   return undefined;
 }
 
+export function cleanTextBlock(raw: string): string {
+  return raw
+    // Remove caracteres invisíveis (Braille blank, zero-width, BOM, soft hyphen)
+    .replace(/[\u2800\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export function normalizeText(text: string): string {
   return text
     .normalize('NFD')

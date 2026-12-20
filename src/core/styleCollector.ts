@@ -82,18 +82,23 @@ export function upsertMessageOrigins(
   maxRecords = 1000
 ): MessageOriginRecord[] {
   const byId = new Map<string, MessageOriginRecord>();
+  const aiThreadTextKeys = new Set<string>();
   for (const item of existing) {
     byId.set(item.id, item);
+    if (isAiOriginAuthor(item.author)) {
+      aiThreadTextKeys.add(item.threadTextKey);
+    }
   }
   for (const item of incoming) {
     // Nunca permite que um registro manual sobrescreva uma mensagem já registrada como enviada pela IA
-    const existingAiSameThreadText = Array.from(byId.values()).find(
-      (rec) => isAiOriginAuthor(rec.author) && rec.threadTextKey === item.threadTextKey
-    );
-    if (existingAiSameThreadText && !isAiOriginAuthor(item.author)) {
+    const isAi = isAiOriginAuthor(item.author);
+    if (!isAi && aiThreadTextKeys.has(item.threadTextKey)) {
       continue;
     }
     byId.set(item.id, item);
+    if (isAi) {
+      aiThreadTextKeys.add(item.threadTextKey);
+    }
   }
   return Array.from(byId.values())
     .sort((a, b) => b.timestamp - a.timestamp)
@@ -157,6 +162,28 @@ export function isAiOriginatedMessage(params: {
 }
 
 /**
+ * Verifica autoria da IA no texto inteiro e, se houver múltiplas linhas, linha a linha.
+ */
+export function isAiOriginatedTextOrLines(params: {
+  threadId: string;
+  buyerName?: string;
+  listingTitle?: string;
+  text: string;
+  extensionSentHashes: Record<string, number>;
+  messageOrigins?: MessageOriginRecord[];
+}): boolean {
+  if (isAiOriginatedMessage(params)) return true;
+  const lines = params.text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return (
+    lines.length > 1 &&
+    lines.every((line) => isAiOriginatedMessage({ ...params, text: line }))
+  );
+}
+
+/**
  * Filtra defensivamente qualquer amostra cujo texto corresponda a uma mensagem enviada pela IA.
  */
 export function filterOutAiSamples(
@@ -169,38 +196,12 @@ export function filterOutAiSamples(
     if (sample.source === 'review_edit' || sample.source === 'manual') {
       return true;
     }
-
-    if (
-      isAiOriginatedMessage({
-        threadId: sample.threadId,
-        text: sample.sellerReply,
-        extensionSentHashes,
-        messageOrigins,
-      })
-    ) {
-      return false;
-    }
-
-    // Se todas as linhas da amostra pertencem a bolhas enviadas pela IA, descarta
-    const lines = sample.sellerReply
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (
-      lines.length > 1 &&
-      lines.every((line) =>
-        isAiOriginatedMessage({
-          threadId: sample.threadId,
-          text: line,
-          extensionSentHashes,
-          messageOrigins,
-        })
-      )
-    ) {
-      return false;
-    }
-
-    return true;
+    return !isAiOriginatedTextOrLines({
+      threadId: sample.threadId,
+      text: sample.sellerReply,
+      extensionSentHashes,
+      messageOrigins,
+    });
   });
 }
 

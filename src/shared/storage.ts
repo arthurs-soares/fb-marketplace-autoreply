@@ -32,6 +32,7 @@ const MAX_STYLE_SAMPLES = 100;
 const MAX_REVIEW_ITEMS = 200;
 const MAX_COACH_MESSAGES = 60;
 const MAX_COACH_UNDO_SNAPSHOTS = 20;
+const MAX_THREAD_STATES = 500;
 
 let writeChain: Promise<void> = Promise.resolve();
 
@@ -228,11 +229,6 @@ export async function loadState(): Promise<ExtensionStorageState> {
   return mergeWithDefaults(result[STORAGE_KEY] as Partial<ExtensionStorageState> | undefined);
 }
 
-export async function saveState(state: ExtensionStorageState): Promise<void> {
-  const trimmed = trimState(state);
-  await chrome.storage.local.set({ [STORAGE_KEY]: trimmed });
-}
-
 async function runWithStorageLock<T>(task: () => Promise<T>): Promise<T> {
   const locksApi = typeof navigator !== 'undefined' ? navigator.locks : undefined;
   if (locksApi && typeof locksApi.request === 'function') {
@@ -383,6 +379,23 @@ export function trimState(state: ExtensionStorageState): ExtensionStorageState {
         msg.undoSnapshot = null;
       }
     }
+  }
+  const threadEntries = Object.entries(state.threadStates);
+  if (threadEntries.length > MAX_THREAD_STATES) {
+    const now = Date.now();
+    const protectedEntries = threadEntries.filter(
+      ([, ts]) => Boolean(ts.aiDisabled) || (ts.humanPausedUntil !== undefined && ts.humanPausedUntil > now)
+    );
+    const activeEntries = threadEntries
+      .filter(
+        ([, ts]) => !ts.aiDisabled && !(ts.humanPausedUntil !== undefined && ts.humanPausedUntil > now)
+      )
+      .sort((a, b) => (b[1].lastUpdatedAt ?? 0) - (a[1].lastUpdatedAt ?? 0));
+    const keepActive = Math.max(0, MAX_THREAD_STATES - protectedEntries.length);
+    state.threadStates = Object.fromEntries([
+      ...protectedEntries,
+      ...activeEntries.slice(0, keepActive),
+    ]);
   }
   return state;
 }

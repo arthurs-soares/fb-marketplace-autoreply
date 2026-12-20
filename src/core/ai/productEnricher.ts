@@ -4,8 +4,13 @@ import type {
   ProviderConfig,
   SellerProfile,
 } from '../../shared/types';
+import {
+  dedupeStringList,
+  parseLlmJsonObject,
+  unescapePartialJsonString,
+} from './jsonParser';
 import type { BuiltPrompt } from './promptBuilder';
-import { generateStructuredJson } from './provider';
+import { generateParsedJsonWithRetry, type TokenUsage } from './provider';
 
 export interface ProductStudyResult {
   title: string;
@@ -16,11 +21,7 @@ export interface ProductStudyResult {
   deliveryOverride: string;
   pendingItems: string[];
   summary: string;
-  usage?: {
-    promptTokens?: number;
-    completionTokens?: number;
-    totalTokens?: number;
-  };
+  usage?: TokenUsage;
 }
 
 export const PRODUCT_STUDY_OPENROUTER_SCHEMA = {
@@ -94,32 +95,6 @@ export const PRODUCT_STUDY_GEMINI_SCHEMA = {
     'summary',
   ],
 };
-
-function extractBalancedJson(raw: string): string | null {
-  const start = raw.indexOf('{');
-  if (start === -1) return null;
-
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-
-  for (let i = start; i < raw.length; i++) {
-    const ch = raw[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === '\\') escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    else if (ch === '{') depth++;
-    else if (ch === '}') {
-      depth--;
-      if (depth === 0) return raw.slice(start, i + 1);
-    }
-  }
-  return null;
-}
 
 export function buildProductStudyPrompt(
   product: ProductItem,
@@ -199,66 +174,6 @@ export function buildProductStudyPrompt(
   };
 }
 
-function unescapeJsonFragment(raw: string): string {
-  return raw
-    .replace(/\\n/g, '\n')
-    .replace(/\\r/g, '')
-    .replace(/\\t/g, ' ')
-    .replace(/\\"/g, '"')
-    .replace(/\\\\/g, '\\')
-    .trim();
-}
-
-/**
- * Remove blocos <think>...</think>, escapa quebras de linha/tabs crus dentro de strings JSON
- * e remove vírgulas extras antes de } ou ].
- */
-function sanitizeJsonText(raw: string): string {
-  const noThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-
-  // Escapa caracteres de controle reais (\n, \r, \t) que o modelo colocou dentro de strings JSON
-  let out = '';
-  let inString = false;
-  let escaped = false;
-  for (let i = 0; i < noThink.length; i++) {
-    const ch = noThink[i];
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-        out += ch;
-        continue;
-      }
-      if (ch === '\\') {
-        escaped = true;
-        out += ch;
-        continue;
-      }
-      if (ch === '"') {
-        inString = false;
-        out += ch;
-        continue;
-      }
-      if (ch === '\n') {
-        out += '\\n';
-        continue;
-      }
-      if (ch === '\r') {
-        continue;
-      }
-      if (ch === '\t') {
-        out += '\\t';
-        continue;
-      }
-      out += ch;
-    } else {
-      if (ch === '"') inString = true;
-      out += ch;
-    }
-  }
-
-  return out.replace(/,\s*([}\]])/g, '$1').trim();
-}
-
 /**
  * Recupera campos de um JSON truncado ou com aspas internas não escapadas (ex.: `24"`).
  */
@@ -279,7 +194,7 @@ function tryRecoverTruncatedStudyJson(candidate: string): Record<string, unknown
   const kwArrayMatch = candidate.match(/"matchKeywords"\s*:\s*\[([^\]]*)\]/);
   const matchKeywords = kwArrayMatch
     ? Array.from(kwArrayMatch[1].matchAll(/"((?:[^"\\]|\\.)+)"/g)).map((m) =>
-        unescapeJsonFragment(m[1])
+        unescapePartialJsonString(m[1])
       )
     : [];
 
@@ -289,87 +204,51 @@ function tryRecoverTruncatedStudyJson(candidate: string): Record<string, unknown
   );
   for (const m of faqMatches) {
     faqs.push({
-      question: unescapeJsonFragment(m[1]),
-      answer: unescapeJsonFragment(m[2]),
+      question: unescapePartialJsonString(m[1]),
+      answer: unescapePartialJsonString(m[2]),
     });
   }
 
   const pendingArrayMatch = candidate.match(/"pendingItems"\s*:\s*\[([^\]]*)\]/);
   const pendingItems = pendingArrayMatch
     ? Array.from(pendingArrayMatch[1].matchAll(/"((?:[^"\\]|\\.)+)"/g)).map((m) =>
-        unescapeJsonFragment(m[1])
+        unescapePartialJsonString(m[1])
       )
     : [];
 
   if (!descMatch && faqs.length === 0) return null;
 
   return {
-    title: titleMatch ? unescapeJsonFragment(titleMatch[1]) : undefined,
+    title: titleMatch ? unescapePartialJsonString(titleMatch[1]) : undefined,
     matchKeywords,
-    description: descMatch ? unescapeJsonFragment(descMatch[1]) : '',
+    description: descMatch ? unescapePartialJsonString(descMatch[1]) : '',
     faqs,
     pickupOverride: '',
     deliveryOverride: '',
     pendingItems,
     summary: summaryMatch
-      ? unescapeJsonFragment(summaryMatch[1])
+      ? unescapePartialJsonString(summaryMatch[1])
       : `Ficha recuperada com ${faqs.length} FAQ${faqs.length === 1 ? '' : 's'}.`,
   };
 }
 
 export function parseProductStudyJson(rawText: string, fallbackTitle: string): ProductStudyResult {
-  const noThink = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-  const fencedRaw = noThink.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const rawCandidate = (fencedRaw ? fencedRaw[1] : noThink).trim();
-  const candidate = sanitizeJsonText(rawCandidate);
+  const { obj: parsedStrict, candidate, rawCandidate } = parseLlmJsonObject(rawText);
+  const obj = parsedStrict ?? tryRecoverTruncatedStudyJson(rawCandidate);
 
-  let parsed: unknown = null;
-  try {
-    parsed = JSON.parse(candidate);
-  } catch {
-    const balanced = extractBalancedJson(candidate);
-    if (balanced) {
-      try {
-        parsed = JSON.parse(sanitizeJsonText(balanced));
-      } catch {
-        parsed = tryRecoverTruncatedStudyJson(rawCandidate);
-      }
-    } else {
-      parsed = tryRecoverTruncatedStudyJson(rawCandidate);
-    }
-
-    if (!parsed) {
-      const preview = candidate.replace(/\s+/g, ' ').slice(0, 140);
-      throw new Error(
-        `A IA não retornou JSON válido ao estudar o produto${preview ? ` (recebido: "${preview}")` : ' (resposta vazia)'}.`
-      );
-    }
+  if (!obj) {
+    const preview = candidate.replace(/\s+/g, ' ').slice(0, 140);
+    throw new Error(
+      `A IA não retornou JSON válido ao estudar o produto${preview ? ` (recebido: "${preview}")` : ' (resposta vazia)'}.`
+    );
   }
-
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('Resposta da IA ao estudar o produto veio em formato inválido.');
-  }
-
-  const obj = parsed as Record<string, unknown>;
 
   const title =
     typeof obj.title === 'string' && obj.title.trim().length >= 3
       ? obj.title.trim().slice(0, 140)
       : fallbackTitle;
 
-  const seenKw = new Set<string>();
-  const matchKeywords = Array.isArray(obj.matchKeywords)
-    ? obj.matchKeywords
-        .filter((v): v is string => typeof v === 'string')
-        .map((s) => s.trim())
-        .filter((s) => {
-          const key = s.toLowerCase();
-          if (s.length < 2 || s.length > 90 || seenKw.has(key)) return false;
-          seenKw.add(key);
-          return true;
-        })
-        .slice(0, 8)
-    : [];
+  const matchKeywords = dedupeStringList(obj.matchKeywords, 8, 90, 2);
 
   const description =
     typeof obj.description === 'string' && obj.description.trim().length > 0
@@ -399,16 +278,7 @@ export function parseProductStudyJson(rawText: string, fallbackTitle: string): P
   const deliveryOverride =
     typeof obj.deliveryOverride === 'string' ? obj.deliveryOverride.trim().slice(0, 260) : '';
 
-  const pendingItems = Array.isArray(obj.pendingItems)
-    ? Array.from(
-        new Set(
-          obj.pendingItems
-            .filter((v): v is string => typeof v === 'string')
-            .map((s) => s.trim())
-            .filter((s) => s.length >= 2)
-        )
-      ).slice(0, 10)
-    : [];
+  const pendingItems = dedupeStringList(obj.pendingItems, 10, 220, 2);
 
   const summary =
     typeof obj.summary === 'string' && obj.summary.trim().length > 0
@@ -465,39 +335,17 @@ export async function studyProductWithAI(
   sellerProfile: SellerProfile,
   fetchImpl: typeof fetch = fetch
 ): Promise<ProductStudyResult> {
-  const prompt = buildProductStudyPrompt(product, sellerProfile);
-  const callModel = (activePrompt: BuiltPrompt, maxTokens: number) =>
-    generateStructuredJson(
-      providerConfig,
-      activePrompt,
-      {
-        openRouterSchema: PRODUCT_STUDY_OPENROUTER_SCHEMA,
-        geminiSchema: PRODUCT_STUDY_GEMINI_SCHEMA,
-        maxTokens,
-        temperature: 0.15,
-      },
-      fetchImpl
-    );
-
-  const first = await callModel(prompt, 3000);
-  try {
-    const parsed = parseProductStudyJson(first.text, product.title);
-    parsed.usage = first.usage;
-    return parsed;
-  } catch {
-    // Retry automático com instrução ainda mais enxuta e JSON direto sem explicações
-    const retryPrompt: BuiltPrompt = {
-      systemPrompt: `${prompt.systemPrompt}\n\nATENÇÃO CRÍTICA: Sua resposta anterior não pôde ser lida como JSON válido. Responda AGORA exclusivamente com um único objeto JSON válido começando com { e terminando com }, mantendo descrição concisa (máx. 1200 caracteres) e 4 a 5 FAQs curtas, sem <think>, sem markdown e sem texto fora do JSON.`,
-      userPrompt: prompt.userPrompt,
-    };
-    const second = await callModel(retryPrompt, 3500);
-    const parsed = parseProductStudyJson(second.text, product.title);
-    parsed.usage = {
-      promptTokens: (first.usage?.promptTokens ?? 0) + (second.usage?.promptTokens ?? 0) || undefined,
-      completionTokens:
-        (first.usage?.completionTokens ?? 0) + (second.usage?.completionTokens ?? 0) || undefined,
-      totalTokens: (first.usage?.totalTokens ?? 0) + (second.usage?.totalTokens ?? 0) || undefined,
-    };
-    return parsed;
-  }
+  return generateParsedJsonWithRetry({
+    providerConfig,
+    prompt: buildProductStudyPrompt(product, sellerProfile),
+    openRouterSchema: PRODUCT_STUDY_OPENROUTER_SCHEMA,
+    geminiSchema: PRODUCT_STUDY_GEMINI_SCHEMA,
+    maxTokens: 3000,
+    retryMaxTokens: 3500,
+    temperature: 0.15,
+    retryInstruction:
+      'ATENÇÃO CRÍTICA: Sua resposta anterior não pôde ser lida como JSON válido. Responda AGORA exclusivamente com um único objeto JSON válido começando com { e terminando com }, mantendo descrição concisa (máx. 1200 caracteres) e 4 a 5 FAQs curtas, sem <think>, sem markdown e sem texto fora do JSON.',
+    parse: (rawText) => parseProductStudyJson(rawText, product.title),
+    fetchImpl,
+  });
 }

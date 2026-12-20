@@ -42,17 +42,6 @@ export type ExtensionMessage =
         expectedLastBuyerHash?: string;
       };
     }
-  | {
-      type: 'SEND_REPLY_IN_TAB';
-      payload: {
-        threadId: string;
-        threadUrl: string;
-        text: string;
-        expectedLastBuyerHash?: string;
-        minDelayMs: number;
-        maxDelayMs: number;
-      };
-    }
   | { type: 'RUN_SELECTOR_DIAGNOSTICS' }
   | { type: 'RUN_INBOX_STYLE_SCAN'; payload: { maxThreads: number } }
   | { type: 'CANCEL_INBOX_STYLE_SCAN' }
@@ -108,7 +97,6 @@ export type ExtensionMessage =
   | { type: 'RUN_DIAGNOSTICS_ACTIVE_TAB' }
   | { type: 'FORCE_SCAN_ACTIVE_TAB' }
   | { type: 'CLEAR_LOGS' }
-  | { type: 'RESET_THREAD_PAUSE'; payload: { threadId: string } }
   | {
       type: 'SET_THREAD_AI_ENABLED';
       payload: {

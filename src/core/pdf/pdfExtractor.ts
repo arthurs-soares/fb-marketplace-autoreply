@@ -10,7 +10,7 @@ interface PdfTextToken {
   y: number;
 }
 
-function reconstructPageLines(items: unknown[]): string {
+export function reconstructPageLines(items: unknown[]): string {
   const tokens: PdfTextToken[] = [];
   for (const item of items) {
     if (!item || typeof item !== 'object') continue;
@@ -22,23 +22,29 @@ function reconstructPageLines(items: unknown[]): string {
     tokens.push({ str: rec.str, x, y });
   }
 
-  // Ordena de cima para baixo (Y decrescente no PDF) e da esquerda para direita (X crescente)
-  tokens.sort((a, b) => {
-    if (Math.abs(b.y - a.y) > 3) return b.y - a.y;
-    return a.x - b.x;
-  });
+  // Ordenação estrita por Y decrescente (evita comparador não-transitivo no TimSort)
+  tokens.sort((a, b) => b.y - a.y);
 
-  const lines: Array<{ y: number; parts: string[] }> = [];
+  const lines: Array<{ y: number; tokens: PdfTextToken[] }> = [];
   for (const tok of tokens) {
     const last = lines[lines.length - 1];
     if (last && Math.abs(last.y - tok.y) <= 3.5) {
-      last.parts.push(tok.str);
+      last.tokens.push(tok);
     } else {
-      lines.push({ y: tok.y, parts: [tok.str] });
+      lines.push({ y: tok.y, tokens: [tok] });
     }
   }
 
-  return lines.map((l) => l.parts.join(' ').replace(/\s+/g, ' ').trim()).join('\n');
+  return lines
+    .map((l) => {
+      l.tokens.sort((a, b) => a.x - b.x);
+      return l.tokens
+        .map((t) => t.str)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    })
+    .join('\n');
 }
 
 export async function extractTextFromPdfBuffer(

@@ -1,6 +1,7 @@
 import type { AIReplyDecision, GeminiConfig, ModelInfo } from '../../shared/types';
 import { parseDecisionJson } from './jsonParser';
 import type { BuiltPrompt } from './promptBuilder';
+import { createHttpError, type RawJsonResult } from './provider';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -117,11 +118,10 @@ export async function fetchGeminiModels(
 
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    const err = new Error(
-      `Google Gemini /models retornou HTTP ${res.status}${text ? `: ${text.slice(0, 180)}` : ''}`
-    ) as Error & { status?: number };
-    err.status = res.status;
-    throw err;
+    throw createHttpError(
+      `Google Gemini /models retornou HTTP ${res.status}${text ? `: ${text.slice(0, 180)}` : ''}`,
+      res.status
+    );
   }
 
   const payload = (await res.json()) as GeminiModelsPayload;
@@ -171,8 +171,6 @@ function supportsZeroThinkingBudget(modelId: string): boolean {
   // gemini-2.5-flash / flash-lite suportam thinkingBudget: 0 para resposta em ~0.8s
   return lower.includes('gemini-2.5-flash');
 }
-
-import type { RawJsonResult } from './openrouter';
 
 async function postGeminiGenerate(
   config: GeminiConfig,
@@ -285,11 +283,10 @@ export async function callGeminiJson(
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    const err = new Error(
-      `Google Gemini HTTP ${res.status}${errText ? `: ${errText.slice(0, 220)}` : ''}`
-    ) as Error & { status?: number };
-    err.status = res.status;
-    throw err;
+    throw createHttpError(
+      `Google Gemini HTTP ${res.status}${errText ? `: ${errText.slice(0, 220)}` : ''}`,
+      res.status
+    );
   }
 
   const data = (await res.json()) as GeminiGeneratePayload;

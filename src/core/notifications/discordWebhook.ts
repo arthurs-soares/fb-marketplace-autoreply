@@ -55,6 +55,20 @@ export function isValidDiscordWebhookUrl(raw: string | undefined): boolean {
   }
 }
 
+export function getDiscordWebhookOriginPattern(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (!DISCORD_WEBHOOK_HOSTS.has(host)) return null;
+    // Mapeia www.discord.com -> discord.com e www.discordapp.com -> discordapp.com para bater com manifest
+    const normalizedHost = host.startsWith('www.') ? host.slice(4) : host;
+    return `https://${normalizedHost}/*`;
+  } catch {
+    return null;
+  }
+}
+
 function clip(raw: string | undefined, maxLen: number): string {
   if (!raw) return '';
   const clean = raw.trim();

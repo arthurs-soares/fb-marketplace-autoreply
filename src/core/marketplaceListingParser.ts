@@ -1,7 +1,7 @@
 import { fastStableHash } from '../shared/hash';
 import type { ProductItem, ProductStatus } from '../shared/types';
 import { buildSmartKeywords } from './pdf/kitAnuncioParser';
-import { extractListingId, normalizeText } from './productMatcher';
+import { cleanTextBlock, extractListingId, normalizeText } from './productMatcher';
 
 export interface ListingAttribute {
   label: string;
@@ -40,15 +40,7 @@ export function buildCanonicalListingUrl(listingId: string): string {
 }
 
 export function cleanMarketplaceText(raw: string): string {
-  return raw
-    .replace(/[\u2800\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '')
-    .replace(/\u00A0/g, ' ')
-    .replace(/\r\n?/g, '\n')
-    .split('\n')
-    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  return cleanTextBlock(raw);
 }
 
 function decodeHtmlEntities(raw: string): string {

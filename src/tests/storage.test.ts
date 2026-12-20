@@ -4,6 +4,7 @@ import {
   exportBackupJson,
   loadState,
   parseBackupJson,
+  trimState,
   updateState,
 } from '../shared/storage';
 
@@ -138,5 +139,36 @@ describe('storage (chrome.storage.local, backup e sanitização)', () => {
     expect(imported.products[1].listingUrlOrId).toBe(
       'https://www.facebook.com/marketplace/item/123456789012/'
     );
+  });
+
+  it('poda threadStates acima de 500 preservando conversas desligadas ou com pausa ativa', () => {
+    const state = createDefaultState();
+    const now = Date.now();
+    state.threadStates['disabled-old'] = {
+      threadId: 'disabled-old',
+      autoReplyCount: 0,
+      aiDisabled: true,
+      lastUpdatedAt: 1,
+    };
+    state.threadStates['paused-active'] = {
+      threadId: 'paused-active',
+      autoReplyCount: 0,
+      humanPausedUntil: now + 60_000,
+      lastUpdatedAt: 2,
+    };
+    for (let i = 0; i < 510; i++) {
+      state.threadStates[`t-${i}`] = {
+        threadId: `t-${i}`,
+        autoReplyCount: 1,
+        lastUpdatedAt: 1000 + i,
+      };
+    }
+
+    const trimmed = trimState(state);
+    expect(Object.keys(trimmed.threadStates).length).toBe(500);
+    expect(trimmed.threadStates['disabled-old']?.aiDisabled).toBe(true);
+    expect(trimmed.threadStates['paused-active']?.humanPausedUntil).toBeGreaterThan(now);
+    expect(trimmed.threadStates['t-0']).toBeUndefined();
+    expect(trimmed.threadStates['t-509']).toBeDefined();
   });
 });

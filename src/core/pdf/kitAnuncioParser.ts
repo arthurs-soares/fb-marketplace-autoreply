@@ -1,4 +1,4 @@
-import { normalizeText } from '../productMatcher';
+import { cleanTextBlock, normalizeText } from '../productMatcher';
 import type { ProductItem, ProductPdfDoc } from '../../shared/types';
 
 export interface ParsedKitPdf {
@@ -135,13 +135,7 @@ const GENERIC_CATEGORY_WORDS = new Set([
 ]);
 
 export function cleanPdfText(raw: string): string {
-  const stripped = raw
-    // Remove caracteres invisíveis (Braille blank, zero-width, BOM, soft hyphen)
-    .replace(/[\u2800\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '')
-    .replace(/\u00A0/g, ' ')
-    .replace(/\r\n?/g, '\n');
-
-  const lines = stripped.split('\n').map((line) => line.replace(/[ \t]+/g, ' ').trim());
+  const lines = cleanTextBlock(raw).split('\n');
 
   const filtered = lines.filter((line) => {
     if (!line) return true;
@@ -231,13 +225,8 @@ export function buildSmartKeywords(
   // Remove stopwords/preposições soltas no final de uma frase
   const trimEdgeStopwords = (phrase: string): string =>
     phrase
-      .split(/\s+/)
-      .filter(Boolean)
-      .reduce<string[]>((acc, w) => {
-        acc.push(w);
-        return acc;
-      }, [])
-      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim()
       .replace(/\s+(?:com|sem|e|de|da|do|das|dos|para|no|na|em|por)$/i, '')
       .trim();
 

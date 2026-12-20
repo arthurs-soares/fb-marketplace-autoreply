@@ -6,17 +6,14 @@ import type {
   SellerStyleWritingMechanics,
   StyleFewShotExample,
 } from '../../shared/types';
+import { dedupeStringList, parseLlmJsonObject } from './jsonParser';
 import type { BuiltPrompt } from './promptBuilder';
-import { generateStructuredJson } from './provider';
+import { generateParsedJsonWithRetry, type TokenUsage } from './provider';
 
 export interface StyleStudyResult {
   profile: SellerStyleProfile;
   analyzedSamples: number;
-  usage?: {
-    promptTokens?: number;
-    completionTokens?: number;
-    totalTokens?: number;
-  };
+  usage?: TokenUsage;
 }
 
 export const STYLE_STUDY_OPENROUTER_SCHEMA = {
@@ -290,92 +287,6 @@ export function buildStyleStudyPrompt(
   };
 }
 
-function extractBalancedJson(raw: string): string | null {
-  const start = raw.indexOf('{');
-  if (start === -1) return null;
-
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-
-  for (let i = start; i < raw.length; i++) {
-    const ch = raw[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === '\\') escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    else if (ch === '{') depth++;
-    else if (ch === '}') {
-      depth--;
-      if (depth === 0) return raw.slice(start, i + 1);
-    }
-  }
-  return null;
-}
-
-function sanitizeJsonText(raw: string): string {
-  const noThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-  let out = '';
-  let inString = false;
-  let escaped = false;
-
-  for (let i = 0; i < noThink.length; i++) {
-    const ch = noThink[i];
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-        out += ch;
-        continue;
-      }
-      if (ch === '\\') {
-        escaped = true;
-        out += ch;
-        continue;
-      }
-      if (ch === '"') {
-        inString = false;
-        out += ch;
-        continue;
-      }
-      if (ch === '\n') {
-        out += '\\n';
-        continue;
-      }
-      if (ch === '\r') continue;
-      if (ch === '\t') {
-        out += '\\t';
-        continue;
-      }
-      out += ch;
-    } else {
-      if (ch === '"') inString = true;
-      out += ch;
-    }
-  }
-
-  return out.replace(/,\s*([}\]])/g, '$1').trim();
-}
-
-function cleanStringList(raw: unknown, maxItems: number, maxLen: number): string[] {
-  if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of raw) {
-    if (typeof item !== 'string') continue;
-    const trimmed = item.trim().slice(0, maxLen);
-    if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(trimmed);
-    if (out.length >= maxItems) break;
-  }
-  return out;
-}
-
 function cleanShortText(raw: unknown, maxLen: number): string {
   return typeof raw === 'string' ? raw.trim().slice(0, maxLen) : '';
 }
@@ -386,33 +297,14 @@ export function parseStyleStudyJson(
   analyzedSampleCount = 0,
   modelName?: string
 ): SellerStyleProfile {
-  const noThink = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-  const fencedRaw = noThink.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const rawCandidate = (fencedRaw ? fencedRaw[1] : noThink).trim();
-  const candidate = sanitizeJsonText(rawCandidate);
+  const { obj, candidate } = parseLlmJsonObject(rawText);
 
-  let parsed: unknown = null;
-  try {
-    parsed = JSON.parse(candidate);
-  } catch {
-    const balanced = extractBalancedJson(candidate);
-    if (balanced) {
-      try {
-        parsed = JSON.parse(sanitizeJsonText(balanced));
-      } catch {
-        parsed = null;
-      }
-    }
-  }
-
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+  if (!obj) {
     const preview = candidate.replace(/\s+/g, ' ').slice(0, 140);
     throw new Error(
       `A IA não retornou JSON válido ao estudar o estilo do vendedor${preview ? ` (recebido: "${preview}")` : ' (resposta vazia)'}.`
     );
   }
-
-  const obj = parsed as Record<string, unknown>;
   const rawMech =
     obj.writingMechanics && typeof obj.writingMechanics === 'object'
       ? (obj.writingMechanics as Record<string, unknown>)
@@ -458,16 +350,16 @@ export function parseStyleStudyJson(
 
   return {
     summary: cleanShortText(obj.summary, 420),
-    greetings: cleanStringList(obj.greetings, 8, 60),
-    closings: cleanStringList(obj.closings, 8, 80),
-    vocabularyAndSlang: cleanStringList(obj.vocabularyAndSlang, 16, 40),
-    avoidPhrases: cleanStringList(obj.avoidPhrases, 12, 80),
+    greetings: dedupeStringList(obj.greetings, 8, 60),
+    closings: dedupeStringList(obj.closings, 8, 80),
+    vocabularyAndSlang: dedupeStringList(obj.vocabularyAndSlang, 16, 40),
+    avoidPhrases: dedupeStringList(obj.avoidPhrases, 12, 80),
     writingMechanics: {
       avgLength,
       capitalization,
       punctuationStyle: cleanShortText(rawMech.punctuationStyle, 180),
       emojiUsage,
-      favoriteEmojis: cleanStringList(rawMech.favoriteEmojis, 6, 12),
+      favoriteEmojis: dedupeStringList(rawMech.favoriteEmojis, 6, 12),
       usesShortBursts: Boolean(rawMech.usesShortBursts),
     },
     situationalPatterns: {
@@ -477,7 +369,7 @@ export function parseStyleStudyJson(
       delivery: cleanShortText(rawSit.delivery, 220),
       scheduling: cleanShortText(rawSit.scheduling, 220),
     },
-    styleGuidelines: cleanStringList(obj.styleGuidelines, 10, 220),
+    styleGuidelines: dedupeStringList(obj.styleGuidelines, 10, 220),
     fewShotExamples,
     // Preserva sempre as notas manuais do vendedor entre re-estudos automáticos
     customNotes: previousProfile?.customNotes ?? '',
@@ -500,44 +392,20 @@ export async function studySellerStyleWithAI(
     throw new Error('Nenhuma amostra real do vendedor disponível para estudo.');
   }
 
-  const prompt = buildStyleStudyPrompt(selected, sellerProfile, previousProfile);
-  const callModel = (activePrompt: BuiltPrompt, maxTokens: number) =>
-    generateStructuredJson(
-      providerConfig,
-      activePrompt,
-      {
-        openRouterSchema: STYLE_STUDY_OPENROUTER_SCHEMA,
-        geminiSchema: STYLE_STUDY_GEMINI_SCHEMA,
-        maxTokens,
-        temperature: 0.2,
-      },
-      fetchImpl
-    );
-
-  const first = await callModel(prompt, 3200);
-  try {
-    const profile = parseStyleStudyJson(first.text, previousProfile, selected.length, modelName);
-    return {
-      profile,
+  return generateParsedJsonWithRetry({
+    providerConfig,
+    prompt: buildStyleStudyPrompt(selected, sellerProfile, previousProfile),
+    openRouterSchema: STYLE_STUDY_OPENROUTER_SCHEMA,
+    geminiSchema: STYLE_STUDY_GEMINI_SCHEMA,
+    maxTokens: 3200,
+    retryMaxTokens: 3500,
+    temperature: 0.2,
+    retryInstruction:
+      'ATENÇÃO CRÍTICA: Sua resposta anterior falhou no parser JSON. Responda AGORA exclusivamente com um único objeto JSON válido começando com { e terminando com }, conciso, sem <think>, sem markdown e sem texto fora do JSON.',
+    parse: (rawText): StyleStudyResult => ({
+      profile: parseStyleStudyJson(rawText, previousProfile, selected.length, modelName),
       analyzedSamples: selected.length,
-      usage: first.usage,
-    };
-  } catch {
-    const retryPrompt: BuiltPrompt = {
-      systemPrompt: `${prompt.systemPrompt}\n\nATENÇÃO CRÍTICA: Sua resposta anterior falhou no parser JSON. Responda AGORA exclusivamente com um único objeto JSON válido começando com { e terminando com }, conciso, sem <think>, sem markdown e sem texto fora do JSON.`,
-      userPrompt: prompt.userPrompt,
-    };
-    const second = await callModel(retryPrompt, 3500);
-    const profile = parseStyleStudyJson(second.text, previousProfile, selected.length, modelName);
-    return {
-      profile,
-      analyzedSamples: selected.length,
-      usage: {
-        promptTokens: (first.usage?.promptTokens ?? 0) + (second.usage?.promptTokens ?? 0) || undefined,
-        completionTokens:
-          (first.usage?.completionTokens ?? 0) + (second.usage?.completionTokens ?? 0) || undefined,
-        totalTokens: (first.usage?.totalTokens ?? 0) + (second.usage?.totalTokens ?? 0) || undefined,
-      },
-    };
-  }
+    }),
+    fetchImpl,
+  });
 }
