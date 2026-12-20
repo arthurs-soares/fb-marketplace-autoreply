@@ -4,7 +4,11 @@ import {
   getActiveModelName,
   isProviderConfigured,
 } from '../core/ai/provider';
-import { evaluateDecisionGuard, evaluatePreAiGuard } from '../core/decisionGuard';
+import {
+  evaluateDecisionGuard,
+  evaluatePreAiGuard,
+  splitDraftIntoBubbles,
+} from '../core/decisionGuard';
 import { matchProduct } from '../core/productMatcher';
 import { checkThreadEligibility } from '../core/rateLimiter';
 import {
@@ -23,7 +27,15 @@ import {
   updateState,
   upsertReviewItem,
 } from '../shared/storage';
-import type { SelectorOverrides, ThreadSnapshot } from '../shared/types';
+import type {
+  ActivityLogEntry,
+  ExtensionStorageState,
+  MessageIntent,
+  MessageOriginAuthor,
+  ProductItem,
+  SelectorOverrides,
+  ThreadSnapshot,
+} from '../shared/types';
 import { sendReplyInMainWorld } from './mainWorldSender';
 import {
   notifyCriticalError,
@@ -41,7 +53,6 @@ const pendingInFlightRetry = new Map<
   string,
   { snapshot: ThreadSnapshot; senderTabId?: number; force: boolean }
 >();
-const MAX_SEND_BUBBLES = 3;
 export const THREAD_RETRY_ALARM_PREFIX = 'thread-retry:';
 const SESSION_RETRIES_KEY = 'fb_marketplace_pending_retries_v1';
 const ALARM_THRESHOLD_MS = 20_000;
@@ -144,19 +155,158 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function splitDraftIntoBubbles(text: string, allowSplit: boolean): string[] {
-  const trimmed = text.trim();
-  if (!trimmed) return [];
-  if (!allowSplit) return [trimmed];
+function recordOutgoingOriginsAndHashes(
+  draft: ExtensionStorageState,
+  params: {
+    threadId: string;
+    buyerName: string;
+    listingTitle: string;
+    bubbles: string[];
+    author: MessageOriginAuthor;
+    timestamp: number;
+    blockForStyle: boolean;
+  }
+): void {
+  const combined = params.bubbles.join('\n');
+  const records = params.bubbles.map((b) =>
+    createMessageOriginRecord({
+      threadId: params.threadId,
+      buyerName: params.buyerName,
+      listingTitle: params.listingTitle,
+      author: params.author,
+      text: b,
+      timestamp: params.timestamp,
+    })
+  );
+  if (params.bubbles.length > 1 && combined) {
+    records.push(
+      createMessageOriginRecord({
+        threadId: params.threadId,
+        buyerName: params.buyerName,
+        listingTitle: params.listingTitle,
+        author: params.author,
+        text: combined,
+        timestamp: params.timestamp,
+      })
+    );
+  }
+  if (params.blockForStyle) {
+    for (const b of params.bubbles) {
+      draft.extensionSentHashes[buildExtensionSentKey(params.threadId, b)] = params.timestamp;
+    }
+    if (combined) {
+      draft.extensionSentHashes[buildExtensionSentKey(params.threadId, combined)] = params.timestamp;
+    }
+  }
+  draft.messageOrigins = upsertMessageOrigins(draft.messageOrigins, records);
+  if (params.blockForStyle) {
+    draft.styleLearning.samples = filterOutAiSamples(
+      draft.styleLearning.samples,
+      draft.extensionSentHashes,
+      draft.messageOrigins
+    );
+  }
+}
 
-  const parts = trimmed
-    .split(/\n\s*\n+/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+function recordPostSendState(
+  draft: ExtensionStorageState,
+  params: {
+    threadId: string;
+    sentBubbles: string[];
+    lastSentHash?: string;
+    lastBuyerMessageHash?: string;
+    incrementAutoReplyCount: boolean;
+    blockForStyle: boolean;
+    timestamp: number;
+  }
+): void {
+  const sentJoined = params.sentBubbles.join('\n');
+  if (params.lastBuyerMessageHash) {
+    draft.processedHashes[params.lastBuyerMessageHash] = params.timestamp;
+  }
+  if (params.blockForStyle) {
+    for (const b of params.sentBubbles) {
+      draft.extensionSentHashes[buildExtensionSentKey(params.threadId, b)] = params.timestamp;
+    }
+    draft.extensionSentHashes[buildExtensionSentKey(params.threadId, sentJoined)] = params.timestamp;
+  }
 
-  if (parts.length <= 1) return [trimmed];
-  if (parts.length <= MAX_SEND_BUBBLES) return parts;
-  return [parts[0], parts[1], parts.slice(2).join('\n').trim()];
+  const ts = getOrCreateThreadState(draft, params.threadId);
+  if (params.incrementAutoReplyCount) {
+    ts.autoReplyCount += 1;
+  }
+  ts.lastAutoReplyAt = params.timestamp;
+  ts.lastExtensionSentHash = params.lastSentHash;
+  ts.lastExtensionSentText = sentJoined;
+  ts.lastUpdatedAt = params.timestamp;
+
+  const today = getTodayKey();
+  if (draft.watchdog.sentTodayDate !== today) {
+    draft.watchdog.sentTodayDate = today;
+    draft.watchdog.sentTodayCount = 0;
+  }
+  draft.watchdog.sentTodayCount += 1;
+  draft.watchdog.globalLastSentAt = params.timestamp;
+}
+
+async function escalateThreadToReview(params: {
+  snapshot: ThreadSnapshot;
+  matchedProduct: ProductItem | null;
+  suggestedReply: string;
+  suggestedMessages: string[];
+  reason: string;
+  intent: MessageIntent;
+  confidence: number;
+  missingInfo: string[];
+  guardCode?: string;
+  forceDiscord?: boolean;
+  notifyDiscord?: boolean;
+  logEntry: Omit<ActivityLogEntry, 'id' | 'timestamp'>;
+}): Promise<void> {
+  let createdReviewId = '';
+  let shouldNotifyDiscord = false;
+
+  const updated = await updateState((draft) => {
+    draft.processedHashes[params.snapshot.lastBuyerMessageHash] = Date.now();
+    const prevPending = draft.reviewQueue.find(
+      (r) => r.status === 'pending' && r.threadId === params.snapshot.threadId
+    );
+    shouldNotifyDiscord =
+      params.notifyDiscord !== false &&
+      (Boolean(params.forceDiscord) ||
+        prevPending?.lastBuyerMessageHash !== params.snapshot.lastBuyerMessageHash);
+
+    const item = upsertReviewItem(draft, {
+      threadId: params.snapshot.threadId,
+      threadUrl: params.snapshot.threadUrl,
+      buyerName: params.snapshot.buyerName,
+      listingId: params.snapshot.listingId,
+      listingTitle: params.snapshot.listingTitle,
+      listingPriceText: params.snapshot.listingPriceText,
+      matchedProductId: params.matchedProduct?.id,
+      matchedProductTitle: params.matchedProduct?.title,
+      lastBuyerMessage: params.snapshot.lastBuyerMessageText,
+      lastBuyerMessageHash: params.snapshot.lastBuyerMessageHash,
+      suggestedReply: params.suggestedReply,
+      suggestedMessages: params.suggestedMessages,
+      reason: params.reason,
+      intent: params.intent,
+      confidence: params.confidence,
+      missingInfo: params.missingInfo,
+      guardCode: params.guardCode,
+    });
+    createdReviewId = item.id;
+    appendLog(draft, params.logEntry);
+  });
+
+  const created = updated.reviewQueue.find((r) => r.id === createdReviewId);
+  if (created) {
+    notifyReviewNeeded(created);
+    if (shouldNotifyDiscord) {
+      void notifyDiscordReviewNeeded(updated.discordWebhook, created);
+    }
+  }
+  await updateExtensionBadge(updated);
 }
 
 function computeInterBubblePauseMs(nextBubbleText: string, minDelayMs: number, maxDelayMs: number): number {
@@ -415,38 +565,17 @@ export async function processThreadCandidate(
       });
 
       if (preGuard) {
-        let createdReviewId = '';
-        let shouldNotifyDiscord = false;
-        const updated = await updateState((draft) => {
-          draft.processedHashes[snapshot.lastBuyerMessageHash] = Date.now();
-          const prevPending = draft.reviewQueue.find(
-            (r) => r.status === 'pending' && r.threadId === snapshot.threadId
-          );
-          shouldNotifyDiscord =
-            prevPending?.lastBuyerMessageHash !== snapshot.lastBuyerMessageHash;
-
-          const item = upsertReviewItem(draft, {
-            threadId: snapshot.threadId,
-            threadUrl: snapshot.threadUrl,
-            buyerName: snapshot.buyerName,
-            listingId: snapshot.listingId,
-            listingTitle: snapshot.listingTitle,
-            listingPriceText: snapshot.listingPriceText,
-            matchedProductId: match.product?.id,
-            matchedProductTitle: match.product?.title,
-            lastBuyerMessage: snapshot.lastBuyerMessageText,
-            lastBuyerMessageHash: snapshot.lastBuyerMessageHash,
-            suggestedReply: '',
-            suggestedMessages: [],
-            reason: preGuard.reason,
-            intent: preGuard.intent,
-            confidence: 1,
-            missingInfo: [],
-            guardCode: preGuard.guardCode,
-          });
-          createdReviewId = item.id;
-
-          appendLog(draft, {
+        await escalateThreadToReview({
+          snapshot,
+          matchedProduct: match.product,
+          suggestedReply: '',
+          suggestedMessages: [],
+          reason: preGuard.reason,
+          intent: preGuard.intent,
+          confidence: 1,
+          missingInfo: [],
+          guardCode: preGuard.guardCode,
+          logEntry: {
             level: 'warning',
             type: 'escalated',
             threadId: snapshot.threadId,
@@ -456,17 +585,8 @@ export async function processThreadCandidate(
             latencyMs: 0,
             summary: `Encaminhado para revisão sem chamar IA (pré-triagem local · ${preGuard.guardCode})`,
             detail: `${preGuard.reason} | Msg: "${snapshot.lastBuyerMessageText.slice(0, 120)}"`,
-          });
+          },
         });
-
-        const created = updated.reviewQueue.find((r) => r.id === createdReviewId);
-        if (created) {
-          notifyReviewNeeded(created);
-          if (shouldNotifyDiscord) {
-            void notifyDiscordReviewNeeded(updated.discordWebhook, created);
-          }
-        }
-        await updateExtensionBadge(updated);
         return;
       }
     }
@@ -576,42 +696,22 @@ export async function processThreadCandidate(
     }
 
     if (guard.finalAction === 'escalate') {
-      let createdReviewId = '';
-      let shouldNotifyDiscord = false;
-      const updated = await updateState((draft) => {
-        draft.processedHashes[snapshot.lastBuyerMessageHash] = Date.now();
-        const prevPending = draft.reviewQueue.find(
-          (r) => r.status === 'pending' && r.threadId === snapshot.threadId
-        );
-        shouldNotifyDiscord =
-          force || prevPending?.lastBuyerMessageHash !== snapshot.lastBuyerMessageHash;
-
-        const reviewDraftText =
-          guard.replyMessages.length > 1
-            ? guard.replyMessages.join('\n\n')
-            : guard.replyText ?? '';
-        const item = upsertReviewItem(draft, {
-          threadId: snapshot.threadId,
-          threadUrl: snapshot.threadUrl,
-          buyerName: snapshot.buyerName,
-          listingId: snapshot.listingId,
-          listingTitle: snapshot.listingTitle,
-          listingPriceText: snapshot.listingPriceText,
-          matchedProductId: match.product?.id,
-          matchedProductTitle: match.product?.title,
-          lastBuyerMessage: snapshot.lastBuyerMessageText,
-          lastBuyerMessageHash: snapshot.lastBuyerMessageHash,
-          suggestedReply: reviewDraftText,
-          suggestedMessages: guard.replyMessages,
-          reason: guard.reason,
-          intent: decision.intent,
-          confidence: decision.confidence,
-          missingInfo: decision.missingInfo ?? [],
-          guardCode: guard.guardCode,
-        });
-        createdReviewId = item.id;
-
-        appendLog(draft, {
+      const reviewDraftText =
+        guard.replyMessages.length > 1
+          ? guard.replyMessages.join('\n\n')
+          : guard.replyText ?? '';
+      await escalateThreadToReview({
+        snapshot,
+        matchedProduct: match.product,
+        suggestedReply: reviewDraftText,
+        suggestedMessages: guard.replyMessages,
+        reason: guard.reason,
+        intent: decision.intent,
+        confidence: decision.confidence,
+        missingInfo: decision.missingInfo ?? [],
+        guardCode: guard.guardCode,
+        forceDiscord: force,
+        logEntry: {
           level: 'warning',
           type: 'escalated',
           threadId: snapshot.threadId,
@@ -623,17 +723,8 @@ export async function processThreadCandidate(
           latencyMs: aiLatencyMs,
           summary: `Encaminhado para revisão humana (${Math.round(decision.confidence * 100)}% · ${decision.intent})`,
           detail: `${guard.reason}${guard.guardCode ? ` [${guard.guardCode}]` : ''} | Msg: "${snapshot.lastBuyerMessageText.slice(0, 120)}"`,
-        });
+        },
       });
-
-      const created = updated.reviewQueue.find((r) => r.id === createdReviewId);
-      if (created) {
-        notifyReviewNeeded(created);
-        if (shouldNotifyDiscord) {
-          void notifyDiscordReviewNeeded(updated.discordWebhook, created);
-        }
-      }
-      await updateExtensionBadge(updated);
       return;
     }
 
@@ -714,42 +805,15 @@ export async function processThreadCandidate(
       // PRÉ-GRAVAÇÃO (write-ahead) ANTES de digitar no Lexical:
       // elimina qualquer corrida caso o MutationObserver leia a bolha no DOM antes de sendBubbleSequence retornar.
       await updateState((draft) => {
-        const preTs = Date.now();
-        const combined = bubblesToSend.join('\n');
-        const records = bubblesToSend.map((b) =>
-          createMessageOriginRecord({
-            threadId: snapshot.threadId,
-            buyerName: snapshot.buyerName,
-            listingTitle: snapshot.listingTitle,
-            author: 'ai_auto',
-            text: b,
-            timestamp: preTs,
-          })
-        );
-        for (const b of bubblesToSend) {
-          draft.extensionSentHashes[buildExtensionSentKey(snapshot.threadId, b)] = preTs;
-        }
-        if (combined) {
-          draft.extensionSentHashes[buildExtensionSentKey(snapshot.threadId, combined)] = preTs;
-          if (bubblesToSend.length > 1) {
-            records.push(
-              createMessageOriginRecord({
-                threadId: snapshot.threadId,
-                buyerName: snapshot.buyerName,
-                listingTitle: snapshot.listingTitle,
-                author: 'ai_auto',
-                text: combined,
-                timestamp: preTs,
-              })
-            );
-          }
-        }
-        draft.messageOrigins = upsertMessageOrigins(draft.messageOrigins, records);
-        draft.styleLearning.samples = filterOutAiSamples(
-          draft.styleLearning.samples,
-          draft.extensionSentHashes,
-          draft.messageOrigins
-        );
+        recordOutgoingOriginsAndHashes(draft, {
+          threadId: snapshot.threadId,
+          buyerName: snapshot.buyerName,
+          listingTitle: snapshot.listingTitle,
+          bubbles: bubblesToSend,
+          author: 'ai_auto',
+          timestamp: Date.now(),
+          blockForStyle: true,
+        });
       });
 
       seqOutcome = await withTabSendLock(targetTabId, () =>
@@ -777,28 +841,15 @@ export async function processThreadCandidate(
           ? ` [${seqOutcome.insertMethod} + ${seqOutcome.sendMethod}]`
           : '';
       const updated = await updateState((draft) => {
-        const nowTs = Date.now();
-        draft.processedHashes[snapshot.lastBuyerMessageHash] = nowTs;
-        // Registra hash de cada bolha individual E do texto combinado (anti-loop + anti-falso-handoff)
-        for (const b of seqOutcome.sentBubbles) {
-          draft.extensionSentHashes[buildExtensionSentKey(snapshot.threadId, b)] = nowTs;
-        }
-        draft.extensionSentHashes[buildExtensionSentKey(snapshot.threadId, sentJoined)] = nowTs;
-
-        const ts = getOrCreateThreadState(draft, snapshot.threadId);
-        ts.autoReplyCount += 1;
-        ts.lastAutoReplyAt = nowTs;
-        ts.lastExtensionSentHash = seqOutcome.lastSentHash;
-        ts.lastExtensionSentText = sentJoined;
-        ts.lastUpdatedAt = nowTs;
-
-        const today = getTodayKey();
-        if (draft.watchdog.sentTodayDate !== today) {
-          draft.watchdog.sentTodayDate = today;
-          draft.watchdog.sentTodayCount = 0;
-        }
-        draft.watchdog.sentTodayCount += 1;
-        draft.watchdog.globalLastSentAt = nowTs;
+        recordPostSendState(draft, {
+          threadId: snapshot.threadId,
+          sentBubbles: seqOutcome.sentBubbles,
+          lastSentHash: seqOutcome.lastSentHash,
+          lastBuyerMessageHash: snapshot.lastBuyerMessageHash,
+          incrementAutoReplyCount: true,
+          blockForStyle: true,
+          timestamp: Date.now(),
+        });
         draft.watchdog.lastError = null;
 
         appendLog(draft, {
@@ -818,31 +869,19 @@ export async function processThreadCandidate(
       await updateExtensionBadge(updated);
     } else {
       const failReason = seqOutcome.error || 'Falha ao enviar na aba.';
-      let fallbackReviewId = '';
-      const updated = await updateState((draft) => {
-        draft.processedHashes[snapshot.lastBuyerMessageHash] = Date.now();
-        const fallbackItem = upsertReviewItem(draft, {
-          threadId: snapshot.threadId,
-          threadUrl: snapshot.threadUrl,
-          buyerName: snapshot.buyerName,
-          listingId: snapshot.listingId,
-          listingTitle: snapshot.listingTitle,
-          listingPriceText: snapshot.listingPriceText,
-          matchedProductId: match.product?.id,
-          matchedProductTitle: match.product?.title,
-          lastBuyerMessage: snapshot.lastBuyerMessageText,
-          lastBuyerMessageHash: snapshot.lastBuyerMessageHash,
-          suggestedReply:
-            bubblesToSend.length > 1 ? bubblesToSend.join('\n\n') : guard.replyText ?? '',
-          suggestedMessages: bubblesToSend,
-          reason: `Não foi possível enviar automaticamente (${failReason}). Revise e envie com 1 clique.`,
-          intent: decision.intent,
-          confidence: decision.confidence,
-          missingInfo: [],
-          guardCode: 'DOM_SEND_FALLBACK',
-        });
-        fallbackReviewId = fallbackItem.id;
-        appendLog(draft, {
+      await escalateThreadToReview({
+        snapshot,
+        matchedProduct: match.product,
+        suggestedReply:
+          bubblesToSend.length > 1 ? bubblesToSend.join('\n\n') : guard.replyText ?? '',
+        suggestedMessages: bubblesToSend,
+        reason: `Não foi possível enviar automaticamente (${failReason}). Revise e envie com 1 clique.`,
+        intent: decision.intent,
+        confidence: decision.confidence,
+        missingInfo: [],
+        guardCode: 'DOM_SEND_FALLBACK',
+        forceDiscord: true,
+        logEntry: {
           level: 'warning',
           type: 'escalated',
           threadId: snapshot.threadId,
@@ -851,14 +890,8 @@ export async function processThreadCandidate(
           latencyMs: aiLatencyMs,
           summary: 'Envio automático bloqueado/falhou no DOM; movido para Revisão Humana.',
           detail: failReason,
-        });
+        },
       });
-      const fallbackCreated = updated.reviewQueue.find((r) => r.id === fallbackReviewId);
-      if (fallbackCreated) {
-        notifyReviewNeeded(fallbackCreated);
-        void notifyDiscordReviewNeeded(updated.discordWebhook, fallbackCreated);
-      }
-      await updateExtensionBadge(updated);
     }
   } finally {
     inFlightThreads.delete(snapshot.threadId);
@@ -915,47 +948,15 @@ export async function sendApprovedReviewItem(
 
     // PRÉ-GRAVAÇÃO (write-ahead) antes do envio no DOM para registrar autoria exata (IA aprovada vs edição do vendedor)
     await updateState((draft) => {
-      const preTs = Date.now();
-      const combined = bubbles.join('\n');
-      const records = bubbles.map((b) =>
-        createMessageOriginRecord({
-          threadId: item.threadId,
-          buyerName: item.buyerName,
-          listingTitle: item.listingTitle,
-          author: reviewAuthor,
-          text: b,
-          timestamp: preTs,
-        })
-      );
-      if (bubbles.length > 1 && combined) {
-        records.push(
-          createMessageOriginRecord({
-            threadId: item.threadId,
-            buyerName: item.buyerName,
-            listingTitle: item.listingTitle,
-            author: reviewAuthor,
-            text: combined,
-            timestamp: preTs,
-          })
-        );
-      }
-      // Só adiciona em extensionSentHashes (bloqueio de estudo) quando NÃO houve edição humana
-      if (!isSellerEdited) {
-        for (const b of bubbles) {
-          draft.extensionSentHashes[buildExtensionSentKey(item.threadId, b)] = preTs;
-        }
-        if (combined) {
-          draft.extensionSentHashes[buildExtensionSentKey(item.threadId, combined)] = preTs;
-        }
-      }
-      draft.messageOrigins = upsertMessageOrigins(draft.messageOrigins, records);
-      if (!isSellerEdited) {
-        draft.styleLearning.samples = filterOutAiSamples(
-          draft.styleLearning.samples,
-          draft.extensionSentHashes,
-          draft.messageOrigins
-        );
-      }
+      recordOutgoingOriginsAndHashes(draft, {
+        threadId: item.threadId,
+        buyerName: item.buyerName,
+        listingTitle: item.listingTitle,
+        bubbles,
+        author: reviewAuthor,
+        timestamp: Date.now(),
+        blockForStyle: !isSellerEdited,
+      });
     });
 
     const seqOutcome = await withTabSendLock(tab.id, () =>
@@ -981,36 +982,21 @@ export async function sendApprovedReviewItem(
     const sentCount = seqOutcome.sentBubbles.length;
 
     const updated = await updateState((draft) => {
-      const nowTs = Date.now();
       const target = draft.reviewQueue.find((r) => r.id === reviewId);
       if (target) {
         target.status = 'sent';
         target.suggestedReply = cleanText;
         target.suggestedMessages = seqOutcome.sentBubbles;
       }
-      if (item.lastBuyerMessageHash) {
-        draft.processedHashes[item.lastBuyerMessageHash] = nowTs;
-      }
-      if (!isSellerEdited) {
-        for (const b of seqOutcome.sentBubbles) {
-          draft.extensionSentHashes[buildExtensionSentKey(item.threadId, b)] = nowTs;
-        }
-        draft.extensionSentHashes[buildExtensionSentKey(item.threadId, sentJoined)] = nowTs;
-      }
-
-      const ts = getOrCreateThreadState(draft, item.threadId);
-      ts.lastAutoReplyAt = nowTs;
-      ts.lastExtensionSentHash = seqOutcome.lastSentHash;
-      ts.lastExtensionSentText = sentJoined;
-      ts.lastUpdatedAt = nowTs;
-
-      const today = getTodayKey();
-      if (draft.watchdog.sentTodayDate !== today) {
-        draft.watchdog.sentTodayDate = today;
-        draft.watchdog.sentTodayCount = 0;
-      }
-      draft.watchdog.sentTodayCount += 1;
-      draft.watchdog.globalLastSentAt = nowTs;
+      recordPostSendState(draft, {
+        threadId: item.threadId,
+        sentBubbles: seqOutcome.sentBubbles,
+        lastSentHash: seqOutcome.lastSentHash,
+        lastBuyerMessageHash: item.lastBuyerMessageHash,
+        incrementAutoReplyCount: false,
+        blockForStyle: !isSellerEdited,
+        timestamp: Date.now(),
+      });
 
       appendLog(draft, {
         level: 'success',

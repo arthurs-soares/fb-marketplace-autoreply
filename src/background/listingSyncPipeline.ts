@@ -10,6 +10,7 @@ import {
   type RawSellerListingSummary,
 } from '../core/marketplaceListingParser';
 import { extractListingId, normalizeText } from '../core/productMatcher';
+import { DS_FONT_FAMILY, DS_TOKENS } from '../shared/designTokens';
 import { appendLog, loadState, updateState } from '../shared/storage';
 import type { ListingSyncStatus } from '../shared/types';
 import {
@@ -21,6 +22,7 @@ import {
   type DomListingDetailResult,
   extractListingDetailFromDomInPage,
 } from './listingSyncPageScripts';
+import { waitForTabComplete } from './watchdog';
 
 const SELLING_PAGE_URL = 'https://www.facebook.com/marketplace/you/selling';
 
@@ -38,48 +40,6 @@ function wait(ms: number): Promise<void> {
 function randomDelay(minMs: number, maxMs: number): Promise<void> {
   const ms = Math.floor(minMs + Math.random() * (maxMs - minMs + 1));
   return wait(ms);
-}
-
-async function waitForTabLoad(tabId: number, timeoutMs = 15_000): Promise<void> {
-  try {
-    const tab = await chrome.tabs.get(tabId);
-    if (tab.status === 'complete') return;
-  } catch {
-    throw new Error('A aba do Facebook Marketplace foi fechada.');
-  }
-
-  await new Promise<void>((resolve, reject) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      cleanup();
-      resolve();
-    }, timeoutMs);
-
-    const onUpdated = (id: number, info: { status?: string }) => {
-      if (id === tabId && info.status === 'complete') {
-        cleanup();
-        resolve();
-      }
-    };
-
-    const onRemoved = (id: number) => {
-      if (id === tabId) {
-        cleanup();
-        reject(new Error('A aba do Facebook Marketplace foi fechada.'));
-      }
-    };
-
-    const cleanup = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      chrome.tabs.onUpdated.removeListener(onUpdated);
-      chrome.tabs.onRemoved.removeListener(onRemoved);
-    };
-
-    chrome.tabs.onUpdated.addListener(onUpdated);
-    chrome.tabs.onRemoved.addListener(onRemoved);
-  });
 }
 
 async function navigateTabAndWait(
@@ -180,7 +140,7 @@ export async function openFacebookListingPicker(): Promise<{ tabId: number }> {
   const state = await loadState();
   const { tabId, created } = await findOrCreateSellingTab();
 
-  await waitForTabLoad(tabId, 15_000);
+  await waitForTabComplete(tabId, 15_000, { rejectOnClose: true });
   await wait(created ? 2200 : 700);
 
   const existingListingIds = state.products
@@ -207,6 +167,8 @@ export async function openFacebookListingPicker(): Promise<{ tabId: number }> {
         existingNormalizedTitles,
         aiReady: isProviderConfigured(state.provider),
         defaultAutoStudy: state.listingSync.autoStudyWithAI,
+        fontFamily: DS_FONT_FAMILY,
+        tokens: DS_TOKENS,
       },
     ],
   });
@@ -270,17 +232,11 @@ async function fetchListingDetailViaHttp(
   }
 }
 
-async function fetchListingDetailViaBackgroundTab(
+async function extractDetailFromHelperTab(
   helperTabId: number,
   summary: RawSellerListingSummary,
   isAborted: () => boolean
 ): Promise<{ detail: RawSellerListingDetail | null; isLoginPage: boolean }> {
-  if (isAborted() || !/^\d{8,}$/.test(summary.listingId) || !summary.listingUrl) {
-    return { detail: null, isLoginPage: false };
-  }
-
-  await navigateTabAndWait(helperTabId, summary.listingUrl, 15_000);
-  await wait(800);
   if (isAborted()) return { detail: null, isLoginPage: false };
 
   let results: chrome.scripting.InjectionResult<DomListingDetailResult>[] | undefined;
@@ -324,6 +280,20 @@ async function fetchListingDetailViaBackgroundTab(
       attributes: dom.attributes,
     },
   };
+}
+
+async function fetchListingDetailViaBackgroundTab(
+  helperTabId: number,
+  summary: RawSellerListingSummary,
+  isAborted: () => boolean
+): Promise<{ detail: RawSellerListingDetail | null; isLoginPage: boolean }> {
+  if (isAborted() || !/^\d{8,}$/.test(summary.listingId) || !summary.listingUrl) {
+    return { detail: null, isLoginPage: false };
+  }
+
+  await navigateTabAndWait(helperTabId, summary.listingUrl, 15_000);
+  await wait(800);
+  return extractDetailFromHelperTab(helperTabId, summary, isAborted);
 }
 
 export async function stopSellerListingsSync(): Promise<void> {
@@ -425,6 +395,7 @@ export async function importSelectedSellerListings(options: {
           detail = await fetchListingDetailViaHttp(summary);
           if (!detail && !isAborted()) {
             // Usa uma aba auxiliar silenciosa em segundo plano para não sair da página de seleção do usuário
+            let fb: { detail: RawSellerListingDetail | null; isLoginPage: boolean };
             if (helperTabId === null) {
               const createdTab = await chrome.tabs.create({
                 url: summary.listingUrl,
@@ -432,47 +403,21 @@ export async function importSelectedSellerListings(options: {
               });
               helperTabId = createdTab.id ?? null;
               if (helperTabId !== null) {
-                await waitForTabLoad(helperTabId, 15_000);
+                await waitForTabComplete(helperTabId, 15_000, { rejectOnClose: true });
                 await wait(900);
-                let results: chrome.scripting.InjectionResult<DomListingDetailResult>[] | undefined;
-                try {
-                  results = await chrome.scripting.executeScript({
-                    target: { tabId: helperTabId },
-                    world: 'MAIN',
-                    func: extractListingDetailFromDomInPage,
-                    args: [{ listingId: summary.listingId }],
-                  });
-                } catch {
-                  // tenta fallback padrão abaixo
-                }
-                const dom = results?.[0]?.result as DomListingDetailResult | undefined;
-                if (dom?.isLoginPage) {
-                  throw new Error(
-                    'Sessão do Facebook expirada durante a leitura. Faça login e tente novamente.'
-                  );
-                }
-                if (dom) {
-                  detail = {
-                    ...summary,
-                    title: dom.title?.trim() || summary.title,
-                    priceText: dom.priceText || summary.priceText,
-                    listedPrice: parseMarketplacePrice(dom.priceText, false) ?? summary.listedPrice,
-                    status: summary.status,
-                    description: dom.description ?? '',
-                    condition: dom.condition,
-                    attributes: dom.attributes,
-                  };
-                }
+                fb = await extractDetailFromHelperTab(helperTabId, summary, isAborted);
+              } else {
+                fb = { detail: null, isLoginPage: false };
               }
             } else {
-              const fb = await fetchListingDetailViaBackgroundTab(helperTabId, summary, isAborted);
-              if (fb.isLoginPage) {
-                throw new Error(
-                  'Sessão do Facebook expirada durante a leitura. Faça login e tente novamente.'
-                );
-              }
-              detail = fb.detail;
+              fb = await fetchListingDetailViaBackgroundTab(helperTabId, summary, isAborted);
             }
+            if (fb.isLoginPage) {
+              throw new Error(
+                'Sessão do Facebook expirada durante a leitura. Faça login e tente novamente.'
+              );
+            }
+            detail = fb.detail;
           }
         }
       } catch (itemErr) {

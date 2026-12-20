@@ -6,6 +6,70 @@ import { sanitizeFacebookMarketplaceUrl } from './messageSecurity';
 export const WATCHDOG_ALARM_NAME = 'marketplace-watchdog';
 export const DEFAULT_MARKETPLACE_INBOX_URL = 'https://www.facebook.com/marketplace/inbox';
 
+export async function waitForTabComplete(
+  tabId: number,
+  timeoutMs = 10_000,
+  options?: { rejectOnClose?: boolean }
+): Promise<void> {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.status === 'complete') return;
+  } catch {
+    if (options?.rejectOnClose) {
+      throw new Error('A aba do Facebook Marketplace foi fechada.');
+    }
+    return;
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      chrome.tabs.onRemoved.removeListener(onRemoved);
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, timeoutMs);
+    const onUpdated = (id: number, info: { status?: string }) => {
+      if (id === tabId && info.status === 'complete') {
+        cleanup();
+        resolve();
+      }
+    };
+    const onRemoved = (id: number) => {
+      if (id === tabId) {
+        cleanup();
+        if (options?.rejectOnClose) {
+          reject(new Error('A aba do Facebook Marketplace foi fechada.'));
+        } else {
+          resolve();
+        }
+      }
+    };
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.onRemoved.addListener(onRemoved);
+  });
+}
+
+export async function sendTabMessageWithReinject<T = unknown>(
+  tabId: number,
+  message: ExtensionMessage
+): Promise<T> {
+  try {
+    return (await chrome.tabs.sendMessage(tabId, message)) as T;
+  } catch {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ['content.js'],
+    });
+    return (await chrome.tabs.sendMessage(tabId, message)) as T;
+  }
+}
+
 export async function ensureWatchdogAlarm(): Promise<void> {
   const existing = await chrome.alarms.get(WATCHDOG_ALARM_NAME);
   if (!existing) {

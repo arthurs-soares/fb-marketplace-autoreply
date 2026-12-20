@@ -1,4 +1,7 @@
+import { getDiscordWebhookOriginPattern } from '../core/notifications/discordWebhook';
 import type { ExtensionMessage } from '../shared/messages';
+
+export { getDiscordWebhookOriginPattern };
 
 const CONTENT_SCRIPT_MESSAGES = new Set<string>([
   'CONTENT_HEARTBEAT',
@@ -12,15 +15,6 @@ const CONTENT_SCRIPT_MESSAGES = new Set<string>([
 const LISTING_PICKER_MESSAGES = new Set<string>([
   'IMPORT_SELECTED_LISTINGS',
   'STOP_LISTINGS_SYNC',
-]);
-
-const DISCORD_ALLOWED_HOSTS = new Set([
-  'discord.com',
-  'www.discord.com',
-  'discordapp.com',
-  'www.discordapp.com',
-  'ptb.discord.com',
-  'canary.discord.com',
 ]);
 
 export function isFacebookMarketplaceTabUrl(rawUrl?: string): boolean {
@@ -71,20 +65,6 @@ export function sanitizeFacebookMarketplaceUrl(
     return parsed.toString();
   } catch {
     return fallbackUrl;
-  }
-}
-
-export function getDiscordWebhookOriginPattern(rawUrl: string): string | null {
-  try {
-    const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol !== 'https:') return null;
-    const host = parsed.hostname.toLowerCase();
-    if (!DISCORD_ALLOWED_HOSTS.has(host)) return null;
-    // Mapeia www.discord.com -> discord.com e www.discordapp.com -> discordapp.com para bater com manifest
-    const normalizedHost = host.startsWith('www.') ? host.slice(4) : host;
-    return `https://${normalizedHost}/*`;
-  } catch {
-    return null;
   }
 }
 

@@ -10,11 +10,38 @@ export interface PickerSelectedCardPayload {
   condition?: string;
 }
 
+export interface PickerThemeTokens {
+  surface: string;
+  surfaceAlpha: string;
+  secondary: string;
+  divider: string;
+  textPrimary: string;
+  textSecondary: string;
+  textDisabled: string;
+  blue: string;
+  blueText: string;
+  blueBorder: string;
+  redBadge: string;
+  redSoft: string;
+  redBorder: string;
+  redText: string;
+  amberSoft: string;
+  amberText: string;
+  focusRing: string;
+  shadowPopover: string;
+  shadowFloating: string;
+}
+
 export interface PickerMountArgs {
   existingListingIds: string[];
   existingNormalizedTitles: string[];
   aiReady: boolean;
   defaultAutoStudy: boolean;
+  fontFamily: string;
+  tokens: {
+    light: PickerThemeTokens;
+    dark: PickerThemeTokens;
+  };
 }
 
 /**
@@ -811,6 +838,8 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
   };
 
   const isFbDark = detectFacebookDarkMode();
+  const PICKER_FONT = args.fontFamily;
+  const PICKER_TOKENS = isFbDark ? args.tokens.dark : args.tokens.light;
 
   const renderCardVisualState = (tracked: TrackedCard) => {
     const alreadySaved = isInCatalog(tracked);
@@ -818,12 +847,12 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
     if (tracked.selected) {
       btn.textContent = alreadySaved ? '✓ Atualizar' : '✓ Selecionado';
       Object.assign(btn.style, {
-        background: '#0866ff',
+        background: PICKER_TOKENS.blue,
         color: '#ffffff',
-        borderColor: '#0866ff',
+        borderColor: PICKER_TOKENS.blue,
         boxShadow: '0 4px 12px rgba(8, 102, 255, 0.38)',
       });
-      tracked.cardEl.style.outline = '2px solid #0866ff';
+      tracked.cardEl.style.outline = `2px solid ${PICKER_TOKENS.blue}`;
       tracked.cardEl.style.outlineOffset = '-2px';
       tracked.cardEl.style.borderRadius = '8px';
     } else {
@@ -835,40 +864,26 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
       Object.assign(btn.style, {
         background: tracked.isRejected
           ? isFbDark
-            ? 'rgba(240, 40, 73, 0.92)'
-            : '#fce8ec'
+            ? PICKER_TOKENS.redBadge
+            : PICKER_TOKENS.redSoft
           : alreadySaved
             ? isFbDark
-              ? 'rgba(36, 37, 38, 0.96)'
+              ? PICKER_TOKENS.surfaceAlpha
               : '#ebf5ff'
-            : isFbDark
-              ? 'rgba(36, 37, 38, 0.95)'
-              : 'rgba(255, 255, 255, 0.96)',
+            : PICKER_TOKENS.surfaceAlpha,
         color: tracked.isRejected
           ? isFbDark
             ? '#ffffff'
-            : '#c81e3b'
+            : PICKER_TOKENS.redText
           : alreadySaved
-            ? isFbDark
-              ? '#4599ff'
-              : '#0064d1'
-            : isFbDark
-              ? '#e4e6eb'
-              : '#050505',
+            ? PICKER_TOKENS.blueText
+            : PICKER_TOKENS.textPrimary,
         borderColor: tracked.isRejected
-          ? isFbDark
-            ? '#f02849'
-            : 'rgba(228, 30, 63, 0.35)'
+          ? PICKER_TOKENS.redBorder
           : alreadySaved
-            ? isFbDark
-              ? 'rgba(69, 153, 255, 0.45)'
-              : 'rgba(8, 102, 255, 0.3)'
-            : isFbDark
-              ? '#3e4042'
-              : '#ced0d4',
-        boxShadow: isFbDark
-          ? '0 2px 8px rgba(0, 0, 0, 0.45)'
-          : '0 2px 8px rgba(0, 0, 0, 0.16)',
+            ? PICKER_TOKENS.blueBorder
+            : PICKER_TOKENS.divider,
+        boxShadow: PICKER_TOKENS.shadowFloating,
       });
       tracked.cardEl.style.outline = '';
       tracked.cardEl.style.outlineOffset = '';
@@ -889,11 +904,11 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
   const shadowRoot = barHost.attachShadow({ mode: 'open' });
   const shadowStyle = document.createElement('style');
   shadowStyle.textContent = `
-    :host { all: initial; font-family: "Segoe UI", Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif; }
+    :host { all: initial; font-family: ${PICKER_FONT}; }
     * { box-sizing: border-box; }
-    button:focus-visible, input:focus-visible { outline: 2px solid #0866ff; outline-offset: 2px; }
+    button:focus-visible, input:focus-visible { outline: 2px solid ${PICKER_TOKENS.focusRing}; outline-offset: 2px; }
     @media (prefers-reduced-motion: reduce) {
-      * { transition: none !important; animation: none !important; }
+      * { transition-duration: 90ms !important; animation: none !important; }
     }
   `;
   shadowRoot.appendChild(shadowStyle);
@@ -908,14 +923,12 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
     justifyContent: 'center',
     gap: '10px',
     padding: '10px 14px',
-    borderRadius: '10px',
-    background: isFbDark ? '#242526' : '#ffffff',
-    color: isFbDark ? '#e4e6eb' : '#050505',
-    border: isFbDark ? '1px solid #3e4042' : '1px solid #ced0d4',
-    boxShadow: isFbDark
-      ? '0 12px 28px rgba(0, 0, 0, 0.55), 0 2px 4px rgba(0, 0, 0, 0.3)'
-      : '0 12px 28px rgba(0, 0, 0, 0.2), 0 2px 4px rgba(0, 0, 0, 0.1)',
-    fontFamily: '"Segoe UI", Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif',
+    borderRadius: '8px',
+    background: PICKER_TOKENS.surface,
+    color: PICKER_TOKENS.textPrimary,
+    border: `1px solid ${PICKER_TOKENS.divider}`,
+    boxShadow: PICKER_TOKENS.shadowPopover,
+    fontFamily: PICKER_FONT,
     fontSize: '13px',
   });
 
@@ -924,7 +937,7 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
     width: '8px',
     height: '8px',
     borderRadius: '999px',
-    background: '#0866ff',
+    background: PICKER_TOKENS.blue,
     flexShrink: '0',
   });
 
@@ -939,38 +952,29 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
     Object.assign(b.style, {
       padding: '6px 12px',
       borderRadius: '6px',
-      fontSize: '12.5px',
+      fontSize: '12px',
       fontWeight: '600',
+      fontFamily: PICKER_FONT,
       cursor: 'pointer',
       transition: 'background-color 120ms ease, opacity 120ms ease',
       whiteSpace: 'nowrap',
       border: 'none',
       background:
         variant === 'primary'
-          ? '#0866ff'
+          ? PICKER_TOKENS.blue
           : variant === 'warning'
-            ? isFbDark
-              ? 'rgba(247, 185, 40, 0.2)'
-              : '#fef5dc'
+            ? PICKER_TOKENS.amberSoft
             : variant === 'secondary'
-              ? isFbDark
-                ? '#3a3b3c'
-                : '#e4e6eb'
+              ? PICKER_TOKENS.secondary
               : 'transparent',
       color:
         variant === 'primary'
           ? '#ffffff'
           : variant === 'warning'
-            ? isFbDark
-              ? '#fcd364'
-              : '#9a6700'
+            ? PICKER_TOKENS.amberText
             : variant === 'secondary'
-              ? isFbDark
-                ? '#e4e6eb'
-                : '#050505'
-              : isFbDark
-                ? '#b0b3b8'
-                : '#65676b',
+              ? PICKER_TOKENS.textPrimary
+              : PICKER_TOKENS.textSecondary,
     });
     return b;
   };
@@ -980,9 +984,9 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '6px',
-    fontSize: '12.5px',
+    fontSize: '12px',
     fontWeight: '500',
-    color: aiReady ? (isFbDark ? '#e4e6eb' : '#050505') : isFbDark ? '#787a7e' : '#8a8d91',
+    color: aiReady ? PICKER_TOKENS.textPrimary : PICKER_TOKENS.textDisabled,
     cursor: aiReady ? 'pointer' : 'not-allowed',
     userSelect: 'none',
   });
@@ -990,7 +994,7 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
   aiCheckbox.type = 'checkbox';
   aiCheckbox.checked = autoStudyWithAI;
   aiCheckbox.disabled = !aiReady;
-  aiCheckbox.style.accentColor = '#0866ff';
+  aiCheckbox.style.accentColor = PICKER_TOKENS.blue;
   aiCheckbox.addEventListener('change', () => {
     autoStudyWithAI = aiCheckbox.checked;
   });
@@ -1124,7 +1128,7 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
         padding: '6px 11px',
         borderRadius: '999px',
         border: '1px solid transparent',
-        fontFamily: '"Segoe UI", Helvetica, Arial, -apple-system, sans-serif',
+        fontFamily: PICKER_FONT,
         fontSize: '12px',
         fontWeight: '600',
         lineHeight: '1.1',
