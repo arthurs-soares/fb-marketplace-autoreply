@@ -1,4 +1,12 @@
-import { ArrowUpRight, PanelRight, Settings, Sparkles, Store } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Inbox,
+  MessageSquareCheck,
+  PanelRight,
+  Settings,
+  Sparkles,
+  Store,
+} from 'lucide-react';
 import { useState } from 'react';
 import { getActiveModelName, isProviderConfigured } from '../../core/ai/provider';
 import { appendLog } from '../../shared/storage';
@@ -96,19 +104,21 @@ export function PopupApp() {
               </div>
             </div>
           </div>
-          <div className="fb-card grid grid-cols-2 divide-x divide-fb-divider-subtle">
-            <div className="space-y-1.5 px-3.5 py-3">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="fb-kpi-tile space-y-1.5">
+              <Skeleton className="h-5 w-5 rounded-md" />
               <Skeleton className="h-3 w-20" />
               <Skeleton className="h-6 w-10" />
             </div>
-            <div className="space-y-1.5 px-3.5 py-3">
+            <div className="fb-kpi-tile space-y-1.5">
+              <Skeleton className="h-5 w-5 rounded-md" />
               <Skeleton className="h-3 w-16" />
               <Skeleton className="h-6 w-10" />
             </div>
           </div>
           <div className="flex items-center gap-2 pt-0.5">
-            <Skeleton className="h-9 flex-1 rounded-md" />
-            <Skeleton className="h-9 w-24 rounded-md" />
+            <Skeleton className="h-9 flex-1 rounded-lg" />
+            <Skeleton className="h-9 w-24 rounded-lg" />
           </div>
         </div>
       </div>
@@ -168,11 +178,11 @@ export function PopupApp() {
               <div
                 className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
                   state.watchdog.contentScriptAlive
-                    ? 'bg-fb-active text-fb-blue'
+                    ? 'bg-fb-tint text-fb-blue-text'
                     : 'bg-fb-amber-soft text-fb-amber-text'
                 }`}
               >
-                <Store className="h-4 w-4" />
+                <Store className="h-[18px] w-[18px]" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
@@ -194,7 +204,7 @@ export function PopupApp() {
             <button
               type="button"
               onClick={() => sendRuntimeMessage({ type: 'OPEN_OR_FOCUS_MARKETPLACE' })}
-              className="fb-btn-tint shrink-0 px-2.5 py-1.5 text-[12px]"
+              className="fb-btn-tint h-8 shrink-0 px-3 text-[12px]"
             >
               Abrir
               <ArrowUpRight className="h-3.5 w-3.5" />
@@ -229,7 +239,7 @@ export function PopupApp() {
               <button
                 type="button"
                 onClick={() => chrome.runtime.openOptionsPage()}
-                className="fb-btn-tint shrink-0 px-2.5 py-1.5 text-[12px]"
+                className="fb-btn-tint h-8 shrink-0 px-3 text-[12px]"
               >
                 Conectar
               </button>
@@ -243,10 +253,13 @@ export function PopupApp() {
           </Notice>
         )}
 
-        {/* Métricas */}
-        <div className="fb-card grid grid-cols-2 divide-x divide-fb-divider-subtle overflow-hidden">
-          <div className="px-3.5 py-3">
-            <div className="text-[12px] font-medium text-fb-secondary-text">Enviadas hoje</div>
+        {/* Métricas em tiles estilo Seller Dashboard (Visão geral) */}
+        <div className="grid grid-cols-2 gap-2">
+          <div className="fb-kpi-tile flex flex-col">
+            <MessageSquareCheck className="h-5 w-5 text-fb-primary" />
+            <div className="mt-1.5 text-[12px] font-medium text-fb-secondary-text">
+              Enviadas hoje
+            </div>
             <div className="mt-0.5 text-[22px] font-bold tracking-tight text-fb-primary tabular-nums">
               {state.watchdog.sentTodayCount}
             </div>
@@ -255,12 +268,13 @@ export function PopupApp() {
             type="button"
             aria-label={`Abrir ${pendingReviews} revisões pendentes no painel lateral`}
             onClick={handleOpenSidePanel}
-            className="px-3.5 py-3 text-left transition hover:bg-fb-hover"
+            className="fb-kpi-tile flex flex-col text-left hover:bg-fb-hover"
           >
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[12px] font-medium text-fb-secondary-text">Pendentes</span>
+            <div className="flex w-full items-center justify-between gap-1">
+              <Inbox className="h-5 w-5 text-fb-primary" />
               {pendingReviews > 0 && <Badge tone="counter">{pendingReviews}</Badge>}
             </div>
+            <span className="mt-1.5 text-[12px] font-medium text-fb-secondary-text">Pendentes</span>
             <div
               className={`mt-0.5 text-[22px] font-bold tracking-[-0.02em] tabular-nums ${
                 pendingReviews > 0 ? 'text-fb-red-text' : 'text-fb-primary'
@@ -276,7 +290,7 @@ export function PopupApp() {
           <button
             type="button"
             onClick={handleOpenSidePanel}
-            className="fb-btn-primary flex-1 px-3 py-2 text-[13px]"
+            className="fb-btn-primary h-9 flex-1 px-4 text-[13px]"
           >
             <PanelRight className="h-4 w-4" />
             Painel lateral
@@ -284,7 +298,7 @@ export function PopupApp() {
           <button
             type="button"
             onClick={() => chrome.runtime.openOptionsPage()}
-            className="fb-btn-secondary px-3.5 py-2 text-[13px]"
+            className="fb-btn-secondary h-9 px-4 text-[13px]"
           >
             <Settings className="h-4 w-4" />
             Ajustes

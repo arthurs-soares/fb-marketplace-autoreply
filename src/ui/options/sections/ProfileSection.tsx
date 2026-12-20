@@ -16,13 +16,13 @@ export function ProfileSection({ state, mutate }: ProfileSectionProps) {
   };
 
   return (
-    <section className="space-y-5">
+    <section className="space-y-4">
       <SectionHeader
         title="Perfil do vendedor"
         description="Base para todas as respostas, incluindo anúncios ainda não cadastrados."
       />
 
-      <div className="fb-card space-y-5 p-5">
+      <div className="fb-card space-y-4 p-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Seu nome">
             {(id) => (
@@ -119,7 +119,7 @@ export function ProfileSection({ state, mutate }: ProfileSectionProps) {
           </Field>
 
           <div className="flex items-end pb-1">
-            <div className="w-full rounded-lg border border-fb-divider-subtle bg-fb-surface-alt px-3.5 py-2">
+            <div className="w-full rounded-xl border border-fb-divider-subtle bg-fb-surface-alt px-3.5 py-2">
               <Toggle
                 size="sm"
                 checked={p.allowEmojis}

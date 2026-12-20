@@ -12,9 +12,12 @@ export interface PickerSelectedCardPayload {
 
 export interface PickerThemeTokens {
   surface: string;
+  popover: string;
   surfaceAlpha: string;
   secondary: string;
+  active: string;
   divider: string;
+  dividerSubtle: string;
   textPrimary: string;
   textSecondary: string;
   textDisabled: string;
@@ -819,6 +822,9 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
   };
 
   const detectFacebookDarkMode = (): boolean => {
+    const htmlClasses = document.documentElement?.classList;
+    if (htmlClasses?.contains('__fb-dark-mode')) return true;
+    if (htmlClasses?.contains('__fb-light-mode')) return false;
     const candidates: Array<Element | null> = [
       document.querySelector('div[role="main"]'),
       document.body,
@@ -854,7 +860,7 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
       });
       tracked.cardEl.style.outline = `2px solid ${PICKER_TOKENS.blue}`;
       tracked.cardEl.style.outlineOffset = '-2px';
-      tracked.cardEl.style.borderRadius = '8px';
+      tracked.cardEl.style.borderRadius = '12px';
     } else {
       btn.textContent = tracked.isRejected
         ? 'Rejeitado'
@@ -869,7 +875,7 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
           : alreadySaved
             ? isFbDark
               ? PICKER_TOKENS.surfaceAlpha
-              : '#ebf5ff'
+              : PICKER_TOKENS.active
             : PICKER_TOKENS.surfaceAlpha,
         color: tracked.isRejected
           ? isFbDark
@@ -923,10 +929,10 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
     justifyContent: 'center',
     gap: '10px',
     padding: '10px 14px',
-    borderRadius: '8px',
-    background: PICKER_TOKENS.surface,
+    borderRadius: '12px',
+    background: PICKER_TOKENS.popover,
     color: PICKER_TOKENS.textPrimary,
-    border: `1px solid ${PICKER_TOKENS.divider}`,
+    border: `1px solid ${PICKER_TOKENS.dividerSubtle}`,
     boxShadow: PICKER_TOKENS.shadowPopover,
     fontFamily: PICKER_FONT,
     fontSize: '13px',
@@ -950,13 +956,15 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
     b.type = 'button';
     b.textContent = label;
     Object.assign(b.style, {
-      padding: '6px 12px',
-      borderRadius: '6px',
+      height: '32px',
+      padding: '0 12px',
+      borderRadius: '8px',
       fontSize: '12px',
       fontWeight: '600',
       fontFamily: PICKER_FONT,
       cursor: 'pointer',
-      transition: 'background-color 120ms ease, opacity 120ms ease',
+      transition:
+        'background-color 200ms cubic-bezier(0.08, 0.52, 0.52, 1), opacity 200ms cubic-bezier(0.08, 0.52, 0.52, 1)',
       whiteSpace: 'nowrap',
       border: 'none',
       background:

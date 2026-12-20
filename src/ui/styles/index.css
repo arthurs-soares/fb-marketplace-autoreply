@@ -1,23 +1,31 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: "Segoe UI Historic", "Segoe UI", -apple-system, BlinkMacSystemFont, "Roboto", "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Historic", "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, Menlo, Consolas, Monaco, "Liberation Mono", "Courier New", monospace;
 
   --color-fb-bg: var(--fb-bg);
   --color-fb-surface: var(--fb-surface);
   --color-fb-surface-alt: var(--fb-surface-alt);
+  --color-fb-popover: var(--fb-popover);
   --color-fb-input: var(--fb-input);
-  --color-fb-input-hover: var(--fb-input-hover);
+  --color-fb-input-border: var(--fb-input-border);
+  --color-fb-input-bar: var(--fb-input-bar);
+  --color-fb-input-bar-hover: var(--fb-input-bar-hover);
   --color-fb-hover: var(--fb-hover);
+  --color-fb-press: var(--fb-press);
+  --color-fb-nav-active: var(--fb-nav-active);
   --color-fb-secondary: var(--fb-secondary);
   --color-fb-secondary-hover: var(--fb-secondary-hover);
+  --color-fb-tint: var(--fb-tint);
+  --color-fb-tint-hover: var(--fb-tint-hover);
   --color-fb-active: var(--fb-active);
   --color-fb-active-hover: var(--fb-active-hover);
   --color-fb-divider: var(--fb-divider);
   --color-fb-divider-subtle: var(--fb-divider-subtle);
   --color-fb-primary: var(--fb-text-primary);
   --color-fb-secondary-text: var(--fb-text-secondary);
+  --color-fb-section-text: var(--fb-text-section);
   --color-fb-muted: var(--fb-text-muted);
   --color-fb-blue: var(--fb-blue);
   --color-fb-blue-hover: var(--fb-blue-hover);
@@ -35,92 +43,122 @@
   --color-fb-purple-soft: var(--fb-purple-soft);
   --color-fb-purple-text: var(--fb-purple-text);
   --color-fb-switch-off: var(--fb-switch-off);
+  --color-fb-chat-incoming: var(--fb-chat-incoming);
 
   --shadow-fb-card: var(--fb-shadow-card);
   --shadow-fb-popover: var(--fb-shadow-popover);
   --shadow-fb-topbar: var(--fb-shadow-topbar);
+  --shadow-fb-sidebar: var(--fb-shadow-sidebar);
 }
 
 :root {
   color-scheme: light;
-  --fb-bg: #f0f2f5;
+  --fds-fast: 200ms;
+  --fds-soft: cubic-bezier(0.08, 0.52, 0.52, 1);
+  --fds-strong: cubic-bezier(0.12, 0.8, 0.32, 1);
+
+  --fb-bg: #f2f4f7;
   --fb-surface: #ffffff;
-  --fb-surface-alt: #f7f8fa;
-  --fb-input: #f0f2f5;
-  --fb-input-hover: #e4e6eb;
-  --fb-hover: #f2f3f5;
-  --fb-secondary: #e4e6eb;
-  --fb-secondary-hover: #d8dadf;
+  --fb-surface-alt: #f8f9fb;
+  --fb-popover: #ffffff;
+  --fb-input: #ffffff;
+  --fb-input-border: #ced0d4;
+  --fb-input-bar: #f0f2f5;
+  --fb-input-bar-hover: #e2e5e9;
+  --fb-hover: rgba(0, 0, 0, 0.05);
+  --fb-press: rgba(0, 0, 0, 0.1);
+  --fb-nav-active: #f2f4f7;
+  --fb-secondary: #e2e5e9;
+  --fb-secondary-hover: #d6d9de;
+  --fb-tint: #ddedfe;
+  --fb-tint-hover: #cde4fd;
   --fb-active: #ebf5ff;
-  --fb-active-hover: #dbeafe;
-  --fb-divider: #ced0d4;
-  --fb-divider-subtle: #e4e6eb;
-  --fb-text-primary: #050505;
-  --fb-text-secondary: #65676b;
-  --fb-text-muted: #65676b;
+  --fb-active-hover: #ddedfe;
+  --fb-divider: #d0d3d7;
+  --fb-divider-subtle: #e2e5e9;
+  --fb-text-primary: #080809;
+  --fb-text-secondary: #65686c;
+  --fb-text-section: #4b4c4f;
+  --fb-text-muted: #65686c;
   --fb-blue: #0866ff;
   --fb-blue-hover: #075ce5;
   --fb-blue-text: #0064d1;
-  --fb-green: #31a24c;
-  --fb-green-soft: #e7f6ec;
-  --fb-green-text: #1e7e34;
-  --fb-red: #e41e3f;
-  --fb-red-badge: #e41e3f;
-  --fb-red-soft: #fce8ec;
-  --fb-red-text: #c81e3b;
+  --fb-green: #24832c;
+  --fb-green-soft: #deefe1;
+  --fb-green-text: #1c6b23;
+  --fb-red: #dd2334;
+  --fb-red-badge: #dd2334;
+  --fb-red-soft: #ffe3de;
+  --fb-red-soft-hover: #ffd3cb;
+  --fb-red-text: #b81b2a;
   --fb-amber: #d97706;
   --fb-amber-soft: #fef5dc;
+  --fb-amber-soft-hover: #faeab8;
   --fb-amber-text: #854d0e;
   --fb-purple-soft: #f3e8ff;
   --fb-purple-text: #7e22ce;
-  --fb-switch-off: #bcc0c4;
-  --fb-focus-ring: rgba(8, 102, 255, 0.55);
-  --fb-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.1);
-  --fb-shadow-popover: 0 12px 28px 0 rgba(0, 0, 0, 0.2), 0 2px 4px 0 rgba(0, 0, 0, 0.1);
-  --fb-shadow-topbar: 0 2px 4px rgba(0, 0, 0, 0.08);
-  --fb-scrollbar-thumb: rgba(101, 103, 107, 0.28);
-  --fb-scrollbar-thumb-hover: rgba(101, 103, 107, 0.45);
+  --fb-switch-off: #ced0d4;
+  --fb-chat-incoming: #f0f0f0;
+  --fb-focus-ring: #0866ff;
+  --fb-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.12);
+  --fb-shadow-popover: 0 8px 20px 0 rgba(0, 0, 0, 0.2), 0 2px 4px 0 rgba(0, 0, 0, 0.1);
+  --fb-shadow-topbar: 0 1px 2px rgba(0, 0, 0, 0.1);
+  --fb-shadow-sidebar: 0 0 12px rgba(52, 72, 84, 0.05);
+  --fb-scrollbar-thumb: rgba(101, 104, 108, 0.34);
+  --fb-scrollbar-thumb-hover: rgba(101, 104, 108, 0.54);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --fb-bg: #18191a;
-  --fb-surface: #242526;
-  --fb-surface-alt: #2c2d2f;
-  --fb-input: #3a3b3c;
-  --fb-input-hover: #464749;
-  --fb-hover: #3a3b3c;
-  --fb-secondary: #3a3b3c;
-  --fb-secondary-hover: #4e4f50;
-  --fb-active: rgba(45, 136, 255, 0.2);
-  --fb-active-hover: rgba(45, 136, 255, 0.28);
-  --fb-divider: #3e4042;
-  --fb-divider-subtle: #323436;
-  --fb-text-primary: #e4e6eb;
+  --fb-bg: #1c1c1d;
+  --fb-surface: #252728;
+  --fb-surface-alt: #333334;
+  --fb-popover: #3b3c3e;
+  --fb-input: #242526;
+  --fb-input-border: #3e4042;
+  --fb-input-bar: #333334;
+  --fb-input-bar-hover: #3f4042;
+  --fb-hover: rgba(255, 255, 255, 0.1);
+  --fb-press: rgba(255, 255, 255, 0.2);
+  --fb-nav-active: rgba(255, 255, 255, 0.1);
+  --fb-secondary: rgba(255, 255, 255, 0.1);
+  --fb-secondary-hover: rgba(255, 255, 255, 0.16);
+  --fb-tint: rgba(29, 133, 252, 0.2);
+  --fb-tint-hover: rgba(29, 133, 252, 0.28);
+  --fb-active: rgba(29, 133, 252, 0.14);
+  --fb-active-hover: rgba(29, 133, 252, 0.22);
+  --fb-divider: #46484b;
+  --fb-divider-subtle: rgba(255, 255, 255, 0.08);
+  --fb-text-primary: #e2e5e9;
   --fb-text-secondary: #b0b3b8;
+  --fb-text-section: #bcc0c4;
   --fb-text-muted: #9a9da3;
   --fb-blue: #0866ff;
-  --fb-blue-hover: #1b74e4;
-  --fb-blue-text: #70b4ff;
-  --fb-green: #31a24c;
-  --fb-green-soft: rgba(49, 162, 76, 0.18);
+  --fb-blue-hover: #1d74ff;
+  --fb-blue-text: #75b6ff;
+  --fb-green: #3fbb46;
+  --fb-green-soft: #1f3520;
   --fb-green-text: #6ce08a;
-  --fb-red: #f02849;
-  --fb-red-badge: #c81e3b;
-  --fb-red-soft: rgba(240, 40, 73, 0.18);
-  --fb-red-text: #ff7a8f;
+  --fb-red: #ff7c74;
+  --fb-red-badge: #dd2334;
+  --fb-red-soft: rgba(185, 24, 40, 0.22);
+  --fb-red-soft-hover: rgba(185, 24, 40, 0.32);
+  --fb-red-text: #ff8a82;
   --fb-amber: #f7b928;
   --fb-amber-soft: rgba(247, 185, 40, 0.18);
+  --fb-amber-soft-hover: rgba(247, 185, 40, 0.28);
   --fb-amber-text: #fcd364;
   --fb-purple-soft: rgba(168, 85, 247, 0.2);
   --fb-purple-text: #d8b4fe;
-  --fb-switch-off: #4e4f50;
-  --fb-focus-ring: rgba(112, 180, 255, 0.72);
-  --fb-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --fb-shadow-popover: 0 12px 28px 0 rgba(0, 0, 0, 0.5), 0 2px 4px 0 rgba(0, 0, 0, 0.3);
-  --fb-shadow-topbar: 0 1px 0 #3e4042;
-  --fb-scrollbar-thumb: rgba(176, 179, 184, 0.24);
-  --fb-scrollbar-thumb-hover: rgba(176, 179, 184, 0.4);
+  --fb-switch-off: #6f7276;
+  --fb-chat-incoming: #303030;
+  --fb-focus-ring: #1d85fc;
+  --fb-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --fb-shadow-popover: 0 8px 20px 0 rgba(0, 0, 0, 0.45), 0 2px 4px 0 rgba(0, 0, 0, 0.25);
+  --fb-shadow-topbar: 0 1px 0 rgba(255, 255, 255, 0.08);
+  --fb-shadow-sidebar: 0 0 12px rgba(28, 43, 51, 0.6);
+  --fb-scrollbar-thumb: rgba(176, 179, 184, 0.3);
+  --fb-scrollbar-thumb-hover: rgba(176, 179, 184, 0.5);
 }
 
 @layer base {
@@ -169,9 +207,9 @@
   textarea {
     background-color: var(--fb-input);
     color: var(--fb-text-primary);
-    border: 1px solid transparent;
-    border-radius: 0.5rem;
-    transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+    border: 1px solid var(--fb-input-border);
+    border-radius: 0.75rem;
+    transition: border-color var(--fds-fast) var(--fds-soft), background-color var(--fds-fast) var(--fds-soft), box-shadow var(--fds-fast) var(--fds-soft);
   }
 
   input[type="text"]::placeholder,
@@ -181,13 +219,13 @@
     color: var(--fb-text-secondary);
   }
 
-  input[type="text"]:hover:not(:disabled),
-  input[type="password"]:hover:not(:disabled),
-  input[type="number"]:hover:not(:disabled),
-  input[type="time"]:hover:not(:disabled),
-  select:hover:not(:disabled),
-  textarea:hover:not(:disabled) {
-    background-color: var(--fb-input-hover);
+  input[type="text"]:hover:not(:disabled):not(:focus),
+  input[type="password"]:hover:not(:disabled):not(:focus),
+  input[type="number"]:hover:not(:disabled):not(:focus),
+  input[type="time"]:hover:not(:disabled):not(:focus),
+  select:hover:not(:disabled):not(:focus),
+  textarea:hover:not(:disabled):not(:focus) {
+    border-color: var(--fb-text-secondary);
   }
 
   input[type="text"]:focus,
@@ -197,9 +235,9 @@
   select:focus,
   textarea:focus {
     outline: none;
-    background-color: var(--fb-surface);
-    border-color: var(--fb-blue);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--fb-blue) 22%, transparent);
+    background-color: var(--fb-input);
+    border-color: var(--fb-focus-ring);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--fb-focus-ring) 22%, transparent);
   }
 
   input[type="text"]:disabled,
@@ -241,12 +279,36 @@
 }
 
 @layer components {
-  /* Componentes utilitários do Marketplace AutoReply Design System */
+  /* Componentes utilitários alinhados 1:1 ao Facebook Marketplace FDS */
   .fb-card {
     background-color: var(--fb-surface);
-    border-radius: 0.5rem;
+    border-radius: 0.75rem;
     box-shadow: var(--fb-shadow-card);
-    border: 1px solid color-mix(in srgb, var(--fb-divider-subtle) 75%, transparent);
+    border: 1px solid var(--fb-divider-subtle);
+  }
+
+  .fb-kpi-tile {
+    border-radius: 0.75rem;
+    border: 1px solid var(--fb-divider);
+    background-color: var(--fb-surface);
+    padding: 0.75rem;
+    transition: background-color var(--fds-fast) var(--fds-soft), border-color var(--fds-fast) var(--fds-soft);
+  }
+
+  .fb-input-pill {
+    background-color: var(--fb-input-bar);
+    border: 1px solid transparent;
+    border-radius: 9999px;
+  }
+
+  .fb-input-pill:hover:not(:disabled):not(:focus) {
+    background-color: var(--fb-input-bar-hover);
+    border-color: transparent;
+  }
+
+  .fb-input-pill:focus {
+    background-color: var(--fb-surface);
+    border-color: var(--fb-focus-ring);
   }
 
   .fb-btn-primary {
@@ -254,11 +316,11 @@
     align-items: center;
     justify-content: center;
     gap: 0.375rem;
-    border-radius: 0.375rem;
+    border-radius: 0.5rem;
     background-color: var(--fb-blue);
     color: #ffffff;
     font-weight: 600;
-    transition: background-color 120ms ease, transform 80ms ease, opacity 120ms ease;
+    transition: background-color var(--fds-fast) var(--fds-soft), transform 100ms var(--fds-strong), opacity var(--fds-fast) var(--fds-soft);
   }
 
   .fb-btn-primary:hover:not(:disabled) {
@@ -279,11 +341,11 @@
     align-items: center;
     justify-content: center;
     gap: 0.375rem;
-    border-radius: 0.375rem;
+    border-radius: 0.5rem;
     background-color: var(--fb-secondary);
     color: var(--fb-text-primary);
     font-weight: 600;
-    transition: background-color 120ms ease, transform 80ms ease, opacity 120ms ease;
+    transition: background-color var(--fds-fast) var(--fds-soft), transform 100ms var(--fds-strong), opacity var(--fds-fast) var(--fds-soft);
   }
 
   .fb-btn-secondary:hover:not(:disabled) {
@@ -304,15 +366,15 @@
     align-items: center;
     justify-content: center;
     gap: 0.375rem;
-    border-radius: 0.375rem;
-    background-color: var(--fb-active);
+    border-radius: 0.5rem;
+    background-color: var(--fb-tint);
     color: var(--fb-blue-text);
     font-weight: 600;
-    transition: background-color 120ms ease, transform 80ms ease, opacity 120ms ease;
+    transition: background-color var(--fds-fast) var(--fds-soft), transform 100ms var(--fds-strong), opacity var(--fds-fast) var(--fds-soft);
   }
 
   .fb-btn-tint:hover:not(:disabled) {
-    background-color: var(--fb-active-hover);
+    background-color: var(--fb-tint-hover);
   }
 
   .fb-btn-tint:active:not(:disabled) {
@@ -329,15 +391,15 @@
     align-items: center;
     justify-content: center;
     gap: 0.375rem;
-    border-radius: 0.375rem;
+    border-radius: 0.5rem;
     background-color: var(--fb-amber-soft);
     color: var(--fb-amber-text);
     font-weight: 600;
-    transition: filter 120ms ease, transform 80ms ease, opacity 120ms ease;
+    transition: background-color var(--fds-fast) var(--fds-soft), transform 100ms var(--fds-strong), opacity var(--fds-fast) var(--fds-soft);
   }
 
   .fb-btn-warning-tint:hover:not(:disabled) {
-    filter: brightness(0.95);
+    background-color: var(--fb-amber-soft-hover);
   }
 
   .fb-btn-warning-tint:active:not(:disabled) {
@@ -354,15 +416,15 @@
     align-items: center;
     justify-content: center;
     gap: 0.375rem;
-    border-radius: 0.375rem;
+    border-radius: 0.5rem;
     background-color: var(--fb-red-soft);
     color: var(--fb-red-text);
     font-weight: 600;
-    transition: filter 120ms ease, transform 80ms ease, opacity 120ms ease;
+    transition: background-color var(--fds-fast) var(--fds-soft), transform 100ms var(--fds-strong), opacity var(--fds-fast) var(--fds-soft);
   }
 
   .fb-btn-danger-tint:hover:not(:disabled) {
-    filter: brightness(0.95);
+    background-color: var(--fb-red-soft-hover);
   }
 
   .fb-btn-danger-tint:active:not(:disabled) {
@@ -381,7 +443,7 @@
     border-radius: 9999px;
     background-color: var(--fb-secondary);
     color: var(--fb-text-primary);
-    transition: background-color 120ms ease, color 120ms ease, transform 80ms ease, opacity 120ms ease;
+    transition: background-color var(--fds-fast) var(--fds-soft), color var(--fds-fast) var(--fds-soft), transform 100ms var(--fds-strong), opacity var(--fds-fast) var(--fds-soft);
   }
 
   .fb-icon-circle:hover:not(:disabled) {
@@ -404,7 +466,7 @@
     border-radius: 9999px;
     background-color: var(--fb-secondary);
     color: var(--fb-text-primary);
-    transition: background-color 120ms ease, color 120ms ease, transform 80ms ease, opacity 120ms ease;
+    transition: background-color var(--fds-fast) var(--fds-soft), color var(--fds-fast) var(--fds-soft), transform 100ms var(--fds-strong), opacity var(--fds-fast) var(--fds-soft);
   }
 
   .fb-icon-circle-danger:hover:not(:disabled) {

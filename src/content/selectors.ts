@@ -83,6 +83,11 @@ export function detectDarkSurface(
   elements: Array<Element | null | undefined>,
   fallback = false
 ): boolean {
+  if (typeof document !== 'undefined') {
+    const htmlClasses = document.documentElement?.classList;
+    if (htmlClasses?.contains('__fb-dark-mode')) return true;
+    if (htmlClasses?.contains('__fb-light-mode')) return false;
+  }
   if (typeof window === 'undefined' || !window.getComputedStyle) return fallback;
   for (const el of elements) {
     if (!(el instanceof HTMLElement)) continue;

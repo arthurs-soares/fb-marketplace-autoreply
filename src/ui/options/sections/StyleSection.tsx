@@ -225,7 +225,7 @@ export function StyleSection({
   const sellerOriginCount = state.messageOrigins.filter((m) => m.usedForStyle).length;
 
   return (
-    <section className="space-y-5">
+    <section className="space-y-4">
       <SectionHeader
         title="Estilo & Voz"
         actions={
@@ -234,7 +234,7 @@ export function StyleSection({
               <button
                 type="button"
                 onClick={() => void handleStopScan()}
-                className="fb-btn-warning-tint px-3 py-2 text-[13px]"
+                className="fb-btn-warning-tint h-9 px-3.5 text-[13px]"
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
                 Cancelar coleta
@@ -245,7 +245,7 @@ export function StyleSection({
                 disabled={studying}
                 onClick={() => void handleStartScan()}
                 title="Abre todas as conversas do Inbox uma por vez, salva suas respostas reais e fecha cada bate-papo ao terminar"
-                className="fb-btn-tint px-3.5 py-2 text-[13px]"
+                className="fb-btn-tint h-9 px-3.5 text-[13px]"
               >
                 <Inbox className="h-4 w-4" />
                 Coletar do Inbox
@@ -263,7 +263,7 @@ export function StyleSection({
                     : 'Analisa suas mensagens coletadas e atualiza seu perfil de estilo agora'
               }
               onClick={() => void handleStudyNow()}
-              className="fb-btn-primary px-3.5 py-2 text-[13px]"
+              className="fb-btn-primary h-9 px-4 text-[13px]"
             >
               <Sparkles className="h-4 w-4" />
               {studying ? 'Estudando...' : 'Estudar estilo agora'}
@@ -309,7 +309,7 @@ export function StyleSection({
       )}
 
       {/* Card 1: Automatic Learning Controls & Status */}
-      <div className="fb-card space-y-4 p-5">
+      <div className="fb-card space-y-4 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-fb-divider-subtle pb-3.5">
           <div className="flex items-center gap-2">
             <StatusDot
@@ -504,7 +504,7 @@ export function StyleSection({
           }
         />
       ) : (
-        <div className="fb-card space-y-5 p-5">
+        <div className="fb-card space-y-4 p-4">
           <CardHeader
             bordered
             title="Perfil comportamental aprendido"

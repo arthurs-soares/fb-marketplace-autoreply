@@ -229,7 +229,7 @@ export function AICoachChat({
                   type="button"
                   disabled={!aiReady || sending}
                   onClick={() => void handleSend(sample)}
-                  className="flex items-center gap-2 rounded-2xl bg-fb-active px-3.5 py-2 text-left text-[12px] font-medium leading-snug text-fb-blue-text transition hover:bg-fb-active-hover disabled:opacity-40"
+                  className="flex items-center gap-2 rounded-xl bg-fb-tint px-3.5 py-2 text-left text-[12px] font-medium leading-snug text-fb-blue-text transition hover:bg-fb-tint-hover disabled:opacity-40"
                 >
                   <Sparkles className="h-3.5 w-3.5 shrink-0 text-fb-blue" />
                   <span>{sample}</span>
@@ -244,7 +244,7 @@ export function AICoachChat({
                 return (
                   <div key={msg.id} className="flex justify-end">
                     <div className="max-w-[84%] space-y-1">
-                      <div className="rounded-[18px] rounded-br-[4px] bg-fb-blue px-3.5 py-2 text-[13px] leading-snug text-white whitespace-pre-wrap">
+                      <div className="rounded-[18px] rounded-br-[4px] bg-fb-blue px-3 py-2 text-[13px] leading-snug text-white whitespace-pre-wrap">
                         {msg.content}
                       </div>
                       <div className="pr-1 text-right text-[11px] text-fb-secondary-text tabular-nums">
@@ -265,7 +265,7 @@ export function AICoachChat({
                     <Sparkles className="h-3.5 w-3.5" />
                   </div>
                   <div className="max-w-[86%] space-y-2">
-                    <div className="rounded-[18px] rounded-bl-[4px] bg-fb-input px-3.5 py-2 text-[13px] leading-snug text-fb-primary whitespace-pre-wrap">
+                    <div className="rounded-[18px] rounded-bl-[4px] bg-fb-chat-incoming px-3 py-2 text-[13px] leading-snug text-fb-primary whitespace-pre-wrap">
                       {msg.content}
                     </div>
 
@@ -356,7 +356,7 @@ export function AICoachChat({
             {pendingUserText && (
               <>
                 <div className="flex justify-end">
-                  <div className="max-w-[84%] rounded-[18px] rounded-br-[4px] bg-fb-blue px-3.5 py-2 text-[13px] leading-snug text-white whitespace-pre-wrap">
+                  <div className="max-w-[84%] rounded-[18px] rounded-br-[4px] bg-fb-blue px-3 py-2 text-[13px] leading-snug text-white whitespace-pre-wrap">
                     {pendingUserText}
                   </div>
                 </div>
@@ -364,7 +364,7 @@ export function AICoachChat({
                   <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-fb-secondary text-fb-blue">
                     <Sparkles className="h-3.5 w-3.5" />
                   </div>
-                  <div className="inline-flex items-center gap-2 rounded-[18px] rounded-bl-[4px] bg-fb-input px-3.5 py-2 text-[13px] text-fb-secondary-text">
+                  <div className="inline-flex items-center gap-2 rounded-[18px] rounded-bl-[4px] bg-fb-chat-incoming px-3 py-2 text-[13px] text-fb-secondary-text">
                     <span className="h-2 w-2 animate-pulse rounded-full bg-fb-blue" />
                     Analisando e aplicando ajustes...
                   </div>
@@ -406,7 +406,7 @@ export function AICoachChat({
                 ? 'Peça um ajuste para a IA...'
                 : 'Conecte uma IA em IA & Modelos para começar...'
             }
-            className="min-h-[38px] max-h-28 flex-1 resize-none rounded-[20px] px-3.5 py-2 text-[13px] leading-snug disabled:opacity-50"
+            className="fb-input-pill min-h-[36px] max-h-28 flex-1 resize-none rounded-[20px] px-3.5 py-2 text-[13px] leading-snug disabled:opacity-50"
           />
           <button
             type="button"

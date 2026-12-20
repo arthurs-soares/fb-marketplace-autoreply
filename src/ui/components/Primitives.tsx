@@ -209,7 +209,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className="inline-flex w-full rounded-lg bg-fb-input p-1"
+      className="inline-flex w-full rounded-[10px] bg-fb-input-bar p-1"
     >
       {options.map((opt, idx) => {
         const active = opt.value === value;
@@ -222,7 +222,7 @@ export function SegmentedControl<T extends string>({
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(opt.value)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
-            className={`flex-1 rounded-md font-semibold transition ${
+            className={`flex-1 rounded-lg font-semibold transition ${
               size === 'sm' ? 'px-2.5 py-1.5 text-[12px]' : 'px-3 py-1.5 text-[13px]'
             } ${
               active
@@ -269,7 +269,7 @@ export function Notice({ tone, children, onDismiss }: NoticeProps) {
     <div
       role={isAssertive ? 'alert' : 'status'}
       aria-live={isAssertive ? 'assertive' : 'polite'}
-      className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-[12px] leading-snug ${styles}`}
+      className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-[12px] leading-snug ${styles}`}
     >
       <Icon className="mt-0.5 h-4 w-4 shrink-0" />
       <div className="min-w-0 flex-1">{children}</div>
@@ -455,10 +455,10 @@ export function Select<T extends string = string>({
         }
         onClick={() => setOpen((v) => !v)}
         onKeyDown={handleTriggerKeyDown}
-        className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-[14px] transition disabled:cursor-not-allowed disabled:opacity-55 ${
+        className={`flex min-h-[38px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-[14px] transition disabled:cursor-not-allowed disabled:opacity-55 ${
           open
-            ? 'border-fb-blue bg-fb-surface ring-2 ring-fb-blue/20'
-            : 'border-transparent bg-fb-input hover:bg-fb-input-hover'
+            ? 'border-fb-blue bg-fb-input ring-2 ring-fb-blue/20'
+            : 'border-fb-input-border bg-fb-input hover:border-fb-secondary-text'
         }`}
       >
         <span className={`truncate ${selected ? 'text-fb-primary' : 'text-fb-secondary-text'}`}>
@@ -475,7 +475,7 @@ export function Select<T extends string = string>({
         <ul
           id={listboxId}
           role="listbox"
-          className="absolute right-0 left-0 z-50 mt-1.5 max-h-60 overflow-y-auto rounded-lg border border-fb-divider-subtle bg-fb-surface p-1.5 shadow-fb-popover"
+          className="absolute right-0 left-0 z-50 mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-fb-divider-subtle bg-fb-popover p-1.5 shadow-fb-popover"
         >
           {options.map((opt, idx) => {
             const active = opt.value === value;
@@ -494,7 +494,7 @@ export function Select<T extends string = string>({
                     onChange(opt.value);
                     setOpen(false);
                   }}
-                  className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-[14px] transition ${
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[14px] transition ${
                     active
                       ? 'bg-fb-active font-semibold text-fb-blue-text'
                       : highlighted
@@ -610,10 +610,10 @@ export function FilterChip({ active, onClick, children, size = 'sm' }: FilterChi
       aria-pressed={active}
       onClick={onClick}
       className={`inline-flex shrink-0 items-center rounded-full font-semibold transition ${
-        size === 'sm' ? 'px-3 py-1 text-[12px]' : 'px-3 py-1.5 text-[12px]'
+        size === 'sm' ? 'h-7 px-3 text-[12px]' : 'h-9 px-3.5 text-[13px]'
       } ${
         active
-          ? 'bg-fb-active text-fb-blue-text'
+          ? 'bg-fb-tint text-fb-blue-text hover:bg-fb-tint-hover'
           : 'bg-fb-secondary text-fb-primary hover:bg-fb-secondary-hover'
       }`}
     >
@@ -676,7 +676,7 @@ export function Collapsible({
         className={
           compact
             ? 'inline-flex items-center gap-1 text-[12px] font-semibold text-fb-blue-text hover:underline'
-            : 'flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition hover:bg-fb-hover'
+            : 'flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-fb-hover'
         }
       >
         {compact ? (
@@ -711,7 +711,7 @@ export function Collapsible({
       {open && (
         <div
           id={panelId}
-          className={compact ? 'mt-2' : 'space-y-4 border-t border-fb-divider-subtle px-5 py-4'}
+          className={compact ? 'mt-2' : 'space-y-4 border-t border-fb-divider-subtle px-4 py-4'}
         >
           {children}
         </div>

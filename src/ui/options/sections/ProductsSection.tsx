@@ -5,13 +5,14 @@ import {
   Package,
   Paperclip,
   Plus,
+  Search,
   Sparkles,
   Square,
   Store,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { isProviderConfigured } from '../../../core/ai/provider';
 import {
   buildPdfDocFromParsed,
@@ -33,6 +34,7 @@ import {
   Collapsible,
   EmptyState,
   Field,
+  FilterChip,
   Notice,
   ProgressBar,
   SectionHeader,
@@ -171,6 +173,8 @@ export function ProductsSection({
 }: ProductsSectionProps) {
   const persistMutate = commitMutate ?? mutate;
   const [selectedId, setSelectedId] = useState<string | null>(state.products[0]?.id ?? null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | ProductStatus>('all');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'warning' | 'err'; text: string } | null>(
     null
   );
@@ -185,8 +189,24 @@ export function ProductsSection({
   const pdfBatchInputRef = useRef<HTMLInputElement>(null);
   const pdfAttachInputRef = useRef<HTMLInputElement>(null);
 
+  const filteredProducts = useMemo(() => {
+    const q = normalizeText(searchQuery);
+    return state.products.filter((p) => {
+      if (statusFilter !== 'all' && p.status !== statusFilter) return false;
+      if (!q) return true;
+      const haystack = normalizeText(
+        `${p.title} ${p.matchKeywords.join(' ')} ${p.listingUrlOrId}`
+      );
+      return haystack.includes(q);
+    });
+  }, [state.products, searchQuery, statusFilter]);
+
   const selectedProduct =
-    state.products.find((p) => p.id === selectedId) ?? state.products[0] ?? null;
+    filteredProducts.find((p) => p.id === selectedId) ??
+    state.products.find((p) => p.id === selectedId) ??
+    filteredProducts[0] ??
+    state.products[0] ??
+    null;
 
   // Texto bruto de palavras-chave permite digitar vírgulas e espaços livremente
   const [keywordsDraft, setKeywordsDraft] = useState('');
@@ -500,7 +520,7 @@ export function ProductsSection({
   };
 
   return (
-    <section className="space-y-5">
+    <section className="space-y-4">
       <SectionHeader
         title="Produtos"
         actions={
@@ -509,7 +529,7 @@ export function ProductsSection({
               <button
                 type="button"
                 onClick={() => void handleStopListingsSync()}
-                className="fb-btn-warning-tint px-3 py-2 text-[13px]"
+                className="fb-btn-warning-tint h-9 px-3.5 text-[13px]"
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
                 Cancelar importação
@@ -520,7 +540,7 @@ export function ProductsSection({
                 disabled={importingPdf || studyingId !== null || openingPicker}
                 onClick={() => void handleOpenListingPicker()}
                 title="Abre seus anúncios no Facebook Marketplace com checkboxes em cada card para escolher quais importar"
-                className="fb-btn-tint px-3 py-2 text-[13px]"
+                className="fb-btn-tint h-9 px-3.5 text-[13px]"
               >
                 <Store className="h-4 w-4" />
                 {openingPicker ? 'Abrindo Facebook...' : 'Selecionar no Facebook'}
@@ -531,7 +551,7 @@ export function ProductsSection({
               type="button"
               disabled={importingPdf || listingSync.running}
               onClick={() => pdfBatchInputRef.current?.click()}
-              className="fb-btn-secondary px-3 py-2 text-[13px]"
+              className="fb-btn-secondary h-9 px-3.5 text-[13px]"
             >
               <FileText className="h-4 w-4" />
               {importingPdf ? 'Lendo PDF...' : studyProgress ?? 'Importar PDF'}
@@ -551,7 +571,7 @@ export function ProductsSection({
             <button
               type="button"
               onClick={() => void handleAdd()}
-              className="fb-btn-primary px-3.5 py-2 text-[13px]"
+              className="fb-btn-primary h-9 px-4 text-[13px]"
             >
               <Plus className="h-4 w-4" />
               Novo
@@ -702,59 +722,100 @@ export function ProductsSection({
           </div>
         </div>
       ) : (
-        <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[336px_minmax(0,1fr)]">
-          {/* Lista de produtos sticky */}
+        <div className="grid gap-4 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[336px_minmax(0,1fr)]">
+          {/* Lista de produtos sticky com busca em pílula e filtros de status (estilo /marketplace/you/selling) */}
           <div className="space-y-2.5 self-start lg:sticky lg:top-20">
-            <div className="fb-card max-h-[calc(100vh-11.5rem)] divide-y divide-fb-divider-subtle overflow-y-auto">
-              {state.products.map((prod) => {
-                const isSelected = selectedProduct?.id === prod.id;
-                const pdfCount = prod.pdfDocuments?.length ?? 0;
-                const hasListingId = Boolean(extractListingId(prod.listingUrlOrId));
-                return (
-                  <button
-                    key={prod.id}
-                    type="button"
-                    aria-current={isSelected ? 'true' : undefined}
-                    onClick={() => setSelectedId(prod.id)}
-                    className={`flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left transition ${
-                      isSelected ? 'bg-fb-active' : 'hover:bg-fb-hover'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div
-                        className={`truncate text-[14px] font-semibold leading-[1.35] ${
-                          isSelected ? 'text-fb-blue-text' : 'text-fb-primary'
+            <div className="fb-card overflow-hidden">
+              <div className="space-y-2 border-b border-fb-divider-subtle p-3">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-fb-secondary-text" />
+                  <input
+                    type="text"
+                    aria-label="Pesquisar produtos cadastrados"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Pesquisar produtos..."
+                    className="fb-input-pill h-9 w-full pl-9 pr-3 text-[13px]"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ['all', 'Todos'],
+                      ['available', 'Disponível'],
+                      ['reserved', 'Reservado'],
+                      ['sold', 'Vendido'],
+                    ] as Array<['all' | ProductStatus, string]>
+                  ).map(([key, label]) => (
+                    <FilterChip
+                      key={key}
+                      size="sm"
+                      active={statusFilter === key}
+                      onClick={() => setStatusFilter(key)}
+                    >
+                      {label}
+                    </FilterChip>
+                  ))}
+                </div>
+              </div>
+
+              <div className="max-h-[calc(100vh-16.5rem)] divide-y divide-fb-divider-subtle overflow-y-auto">
+                {filteredProducts.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-[13px] text-fb-secondary-text">
+                    Nenhum produto corresponde ao filtro.
+                  </div>
+                ) : (
+                  filteredProducts.map((prod) => {
+                    const isSelected = selectedProduct?.id === prod.id;
+                    const pdfCount = prod.pdfDocuments?.length ?? 0;
+                    const hasListingId = Boolean(extractListingId(prod.listingUrlOrId));
+                    return (
+                      <button
+                        key={prod.id}
+                        type="button"
+                        aria-current={isSelected ? 'true' : undefined}
+                        onClick={() => setSelectedId(prod.id)}
+                        className={`flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left transition ${
+                          isSelected ? 'bg-fb-active' : 'hover:bg-fb-hover'
                         }`}
                       >
-                        {prod.title || 'Sem título'}
-                      </div>
-                      <div className="mt-1 flex items-center gap-1.5 text-[13px] text-fb-secondary-text">
-                        <StatusDot tone={statusTone(prod.status)} />
-                        <span>{statusLabel(prod.status)}</span>
-                        {prod.listedPrice !== undefined && (
-                          <span className="font-semibold text-fb-primary tabular-nums">
-                            · R$ {prod.listedPrice}
-                          </span>
-                        )}
-                        {hasListingId && (
-                          <span
-                            title="Vinculado a um anúncio do Facebook Marketplace"
-                            className="inline-flex items-center gap-0.5 text-fb-blue"
+                        <div className="min-w-0">
+                          <div
+                            className={`truncate text-[14px] font-semibold leading-[1.35] ${
+                              isSelected ? 'text-fb-blue-text' : 'text-fb-primary'
+                            }`}
                           >
-                            · <Store className="h-3 w-3" />
-                          </span>
-                        )}
-                        {pdfCount > 0 && (
-                          <span className="inline-flex items-center gap-0.5 text-fb-secondary-text">
-                            · <FileText className="h-3 w-3" />
-                            {pdfCount}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
+                            {prod.title || 'Sem título'}
+                          </div>
+                          <div className="mt-1 flex items-center gap-1.5 text-[13px] text-fb-secondary-text">
+                            <StatusDot tone={statusTone(prod.status)} />
+                            <span>{statusLabel(prod.status)}</span>
+                            {prod.listedPrice !== undefined && (
+                              <span className="font-semibold text-fb-primary tabular-nums">
+                                · R$ {prod.listedPrice}
+                              </span>
+                            )}
+                            {hasListingId && (
+                              <span
+                                title="Vinculado a um anúncio do Facebook Marketplace"
+                                className="inline-flex items-center gap-0.5 text-fb-blue"
+                              >
+                                · <Store className="h-3 w-3" />
+                              </span>
+                            )}
+                            {pdfCount > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-fb-secondary-text">
+                                · <FileText className="h-3 w-3" />
+                                {pdfCount}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
             </div>
 
             <div className="flex items-center gap-2">
@@ -762,7 +823,7 @@ export function ProductsSection({
                 type="button"
                 title="Exportar backup completo em JSON"
                 onClick={handleExport}
-                className="fb-btn-secondary flex-1 px-2.5 py-1.5 text-[12px]"
+                className="fb-btn-secondary h-8 flex-1 px-2.5 text-[12px]"
               >
                 <Download className="h-3.5 w-3.5" />
                 Exportar JSON
@@ -771,7 +832,7 @@ export function ProductsSection({
                 type="button"
                 title="Importar backup em JSON"
                 onClick={() => jsonInputRef.current?.click()}
-                className="fb-btn-secondary flex-1 px-2.5 py-1.5 text-[12px]"
+                className="fb-btn-secondary h-8 flex-1 px-2.5 text-[12px]"
               >
                 <Upload className="h-3.5 w-3.5" />
                 Importar JSON
@@ -781,7 +842,7 @@ export function ProductsSection({
 
           {/* Editor do produto */}
           {selectedProduct && (
-            <div className="fb-card space-y-5 p-5">
+            <div className="fb-card space-y-4 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-fb-divider-subtle pb-3.5">
                 <div className="min-w-0 flex-1">
                   <h3 className="truncate text-[17px] font-bold leading-[1.2] text-fb-primary">

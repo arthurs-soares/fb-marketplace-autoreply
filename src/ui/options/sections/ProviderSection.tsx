@@ -137,7 +137,7 @@ export function ProviderSection({ state, mutate, hasUnsavedChanges = false }: Pr
       Date.now() < state.provider.gemini.oauthExpiresAt);
 
   return (
-    <section className="space-y-5">
+    <section className="space-y-4">
       <SectionHeader title="IA & Modelos" />
 
       {/* Cards de seleção de provedor */}
@@ -163,7 +163,7 @@ export function ProviderSection({ state, mutate, hasUnsavedChanges = false }: Pr
               type="button"
               aria-pressed={isActive}
               onClick={() => void setActiveProvider(item.id)}
-              className={`rounded-lg border p-4 text-left shadow-fb-card transition ${
+              className={`rounded-xl border p-4 text-left shadow-fb-card transition ${
                 isActive
                   ? 'border-fb-blue bg-fb-active ring-1 ring-fb-blue/30'
                   : 'border-fb-divider-subtle bg-fb-surface hover:bg-fb-hover'
@@ -188,7 +188,7 @@ export function ProviderSection({ state, mutate, hasUnsavedChanges = false }: Pr
       {/* OPENROUTER */}
       {active === 'openrouter' && (
         <div className="space-y-4">
-          <div className="fb-card space-y-4 p-5">
+          <div className="fb-card space-y-4 p-4">
             <CardHeader
               title="Autenticação"
               actions={
@@ -196,7 +196,7 @@ export function ProviderSection({ state, mutate, hasUnsavedChanges = false }: Pr
                   type="button"
                   onClick={() => void handleOpenRouterOAuth()}
                   disabled={connecting}
-                  className="fb-btn-primary px-3.5 py-2 text-[13px]"
+                  className="fb-btn-primary h-9 px-4 text-[13px]"
                 >
                   <LogIn className="h-4 w-4" />
                   {connecting ? 'Conectando...' : 'Conectar com OpenRouter'}
@@ -205,7 +205,7 @@ export function ProviderSection({ state, mutate, hasUnsavedChanges = false }: Pr
             />
 
             {normalizedOpenRouterKey && (
-              <div className="flex items-center justify-between rounded-lg border border-fb-divider-subtle bg-fb-surface-alt px-3.5 py-2.5 text-[13px]">
+              <div className="flex items-center justify-between rounded-xl border border-fb-divider-subtle bg-fb-surface-alt px-3.5 py-2.5 text-[13px]">
                 <span className="inline-flex items-center gap-2 font-medium text-fb-primary">
                   <StatusDot tone="success" />
                   Conectado (
@@ -305,7 +305,7 @@ export function ProviderSection({ state, mutate, hasUnsavedChanges = false }: Pr
       {/* GEMINI */}
       {active === 'gemini' && (
         <div className="space-y-4">
-          <div className="fb-card space-y-4 p-5">
+          <div className="fb-card space-y-4 p-4">
             <div className="max-w-xs">
               <SegmentedControl
                 ariaLabel="Método de autenticação Gemini"
@@ -422,7 +422,7 @@ export function ProviderSection({ state, mutate, hasUnsavedChanges = false }: Pr
                     type="button"
                     onClick={() => void handleGeminiOAuth()}
                     disabled={connecting}
-                    className="fb-btn-primary px-4 py-2 text-[13px]"
+                    className="fb-btn-primary h-9 px-4 text-[13px]"
                   >
                     <LogIn className="h-4 w-4" />
                     {connecting
@@ -468,7 +468,7 @@ export function ProviderSection({ state, mutate, hasUnsavedChanges = false }: Pr
           type="button"
           onClick={() => void handleTestConnection()}
           disabled={testing}
-          className="fb-btn-secondary px-4 py-2 text-[13px]"
+          className="fb-btn-secondary h-9 px-4 text-[13px]"
         >
           <PlugZap className="h-4 w-4 text-fb-blue" />
           {testing ? 'Testando...' : 'Testar conexão'}

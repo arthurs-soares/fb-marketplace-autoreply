@@ -83,12 +83,12 @@ const ACTION_BUTTON_LABELS = [
 ];
 
 const DARK_FALLBACK_STYLE: ButtonStyleSnapshot = {
-  height: '34px',
-  borderRadius: '6px',
+  height: '36px',
+  borderRadius: '8px',
   backgroundColor: DS_TOKENS.dark.secondary,
   color: DS_TOKENS.dark.textPrimary,
   fontFamily: DS_FONT_FAMILY,
-  fontSize: '13px',
+  fontSize: '14px',
   fontWeight: '600',
   hoverBg: DS_TOKENS.dark.secondaryHover,
   isDarkSurface: true,
@@ -96,12 +96,12 @@ const DARK_FALLBACK_STYLE: ButtonStyleSnapshot = {
 };
 
 const LIGHT_FALLBACK_STYLE: ButtonStyleSnapshot = {
-  height: '34px',
-  borderRadius: '6px',
+  height: '36px',
+  borderRadius: '8px',
   backgroundColor: DS_TOKENS.light.secondary,
   color: DS_TOKENS.light.textPrimary,
   fontFamily: DS_FONT_FAMILY,
-  fontSize: '13px',
+  fontSize: '14px',
   fontWeight: '600',
   hoverBg: DS_TOKENS.light.secondaryHover,
   isDarkSurface: false,
@@ -299,15 +299,15 @@ function readButtonStyle(refBtn: HTMLElement, usesFlexGap: boolean, refSlot: HTM
 
   return {
     height: `${heightPx}px`,
-    borderRadius: cs.borderRadius && cs.borderRadius !== '0px' ? cs.borderRadius : '6px',
+    borderRadius: cs.borderRadius && cs.borderRadius !== '0px' ? cs.borderRadius : '8px',
     backgroundColor:
       detectedBg ??
-      (isDarkSurface ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)'),
-    color: textColor || (isDarkSurface ? '#e4e6eb' : '#050505'),
+      (isDarkSurface ? 'rgba(255, 255, 255, 0.1)' : '#e2e5e9'),
+    color: textColor || (isDarkSurface ? '#e2e5e9' : '#080809'),
     fontFamily: textCs.fontFamily || cs.fontFamily || DS_FONT_FAMILY,
     fontSize: textCs.fontSize || cs.fontSize || '14px',
     fontWeight: textCs.fontWeight || cs.fontWeight || '600',
-    hoverBg: isDarkSurface ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.1)',
+    hoverBg: isDarkSurface ? 'rgba(255, 255, 255, 0.16)' : '#d6d9de',
     isDarkSurface,
     gapBeforePx: inferredGap,
   };
@@ -507,7 +507,8 @@ export class ThreadToggleOverlay {
       whiteSpace: 'nowrap',
       userSelect: 'none',
       lineHeight: '1',
-      transition: 'background-color 120ms ease, opacity 120ms ease',
+      transition:
+        'background-color 200ms cubic-bezier(0.08, 0.52, 0.52, 1), opacity 200ms cubic-bezier(0.08, 0.52, 0.52, 1)',
       boxSizing: 'border-box',
     });
 
@@ -624,8 +625,8 @@ export class ThreadToggleOverlay {
         marginLeft: '0px',
       });
       Object.assign(entry.button.style, {
-        height: '30px',
-        borderRadius: '6px',
+        height: '32px',
+        borderRadius: '8px',
         padding: '0 10px',
         fontFamily: styleSnap.fontFamily,
         fontSize: '12px',

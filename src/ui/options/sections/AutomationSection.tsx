@@ -115,11 +115,11 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
     r.debounceSeconds <= 5 && r.globalCooldownSeconds <= 8 && r.maxTypingDelayMs <= 2000;
 
   return (
-    <section className="space-y-5">
+    <section className="space-y-4">
       <SectionHeader title="Automação" />
 
       {/* Modo & Confiança */}
-      <div className="fb-card space-y-5 p-5">
+      <div className="fb-card space-y-4 p-4">
         <div className="grid gap-5 sm:grid-cols-2">
           <Field
             label="Modo de operação"
@@ -301,7 +301,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
       </div>
 
       {/* Proteções de segurança */}
-      <div className="fb-card divide-y divide-fb-divider-subtle px-5 py-4">
+      <div className="fb-card divide-y divide-fb-divider-subtle px-4 py-3.5">
         <Toggle
           checked={r.pauseOnHumanTakeover}
           onChange={(v) => setRule('pauseOnHumanTakeover', v)}
@@ -366,7 +366,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
       </div>
 
       {/* Notificações no Discord (Webhook) */}
-      <div className="fb-card space-y-4 p-5">
+      <div className="fb-card space-y-4 p-4">
         <CardHeader
           bordered
           title="Notificações no Discord (Webhook)"
@@ -464,7 +464,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
             type="button"
             disabled={testingWebhook || !hasValidUrl}
             onClick={() => void handleTestDiscord()}
-            className="fb-btn-secondary px-3.5 py-2 text-[13px]"
+            className="fb-btn-secondary h-9 px-4 text-[13px]"
           >
             <BellRing className="h-4 w-4 text-fb-blue" />
             {testingWebhook ? 'Enviando teste...' : 'Testar Webhook'}

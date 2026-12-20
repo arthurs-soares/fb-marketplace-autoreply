@@ -41,7 +41,7 @@ export function ModelSelector({
             type="button"
             onClick={onRefresh}
             disabled={refreshing}
-            className="fb-btn-secondary px-3 py-1.5 text-[12px]"
+            className="fb-btn-secondary h-9 px-3.5 text-[13px]"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             {refreshing ? 'Atualizando' : 'Atualizar'}
@@ -69,7 +69,7 @@ export function ModelSelector({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Pesquisar modelo..."
-            className="w-full rounded-full py-2 pl-9 pr-3.5 text-[13px]"
+            className="fb-input-pill h-9 w-full pl-9 pr-3.5 text-[13px]"
           />
         </div>
 
@@ -80,7 +80,7 @@ export function ModelSelector({
         )}
       </div>
 
-      <div className="max-h-56 overflow-y-auto rounded-lg border border-fb-divider-subtle bg-fb-surface-alt divide-y divide-fb-divider-subtle">
+      <div className="max-h-56 overflow-y-auto rounded-xl border border-fb-divider-subtle bg-fb-surface-alt divide-y divide-fb-divider-subtle">
         {filtered.length === 0 ? (
           <div className="px-4 py-6 text-center text-[13px] text-fb-secondary-text">
             {models.length === 0

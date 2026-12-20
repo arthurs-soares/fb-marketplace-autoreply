@@ -2,38 +2,47 @@
 name: "Marketplace AutoReply AI"
 description: "Console operacional em português inspirado no Facebook/Messenger para atendimento assistido por IA no Marketplace."
 colors:
-  canvas-light: "#f0f2f5"
+  canvas-light: "#f2f4f7"
   surface-light: "#ffffff"
-  surface-alt-light: "#f7f8fa"
-  input-light: "#f0f2f5"
-  divider-light: "#ced0d4"
-  divider-subtle-light: "#e4e6eb"
-  text-primary-light: "#050505"
-  text-secondary-light: "#65676b"
-  canvas-dark: "#18191a"
-  surface-dark: "#242526"
-  surface-alt-dark: "#2c2d2f"
-  input-dark: "#3a3b3c"
-  divider-dark: "#3e4042"
-  divider-subtle-dark: "#323436"
-  text-primary-dark: "#e4e6eb"
+  surface-alt-light: "#f8f9fb"
+  popover-light: "#ffffff"
+  input-light: "#ffffff"
+  input-bar-light: "#f0f2f5"
+  divider-light: "#d0d3d7"
+  divider-subtle-light: "#e2e5e9"
+  text-primary-light: "#080809"
+  text-secondary-light: "#65686c"
+  canvas-dark: "#1c1c1d"
+  surface-dark: "#252728"
+  surface-alt-dark: "#333334"
+  popover-dark: "#3b3c3e"
+  input-dark: "#242526"
+  input-bar-dark: "#333334"
+  divider-dark: "#46484b"
+  divider-subtle-dark: "rgba(255, 255, 255, 0.08)"
+  text-primary-dark: "#e2e5e9"
   text-secondary-dark: "#b0b3b8"
   text-muted-dark: "#9a9da3"
   messenger-blue: "#0866ff"
   messenger-blue-hover: "#075ce5"
   messenger-blue-text-light: "#0064d1"
-  messenger-blue-text-dark: "#70b4ff"
+  messenger-blue-text-dark: "#75b6ff"
+  tint-light: "#ddedfe"
+  tint-dark: "rgba(29, 133, 252, 0.2)"
   active-tint-light: "#ebf5ff"
-  active-tint-dark: "rgba(45, 136, 255, 0.2)"
-  success-green: "#31a24c"
-  success-soft-light: "#e7f6ec"
-  success-text-light: "#1e7e34"
+  active-tint-dark: "rgba(29, 133, 252, 0.14)"
+  success-green-light: "#24832c"
+  success-green-dark: "#3fbb46"
+  success-soft-light: "#deefe1"
+  success-soft-dark: "#1f3520"
+  success-text-light: "#1c6b23"
   success-text-dark: "#6ce08a"
-  danger-red-light: "#e41e3f"
-  danger-red-badge-dark: "#c81e3b"
-  danger-soft-light: "#fce8ec"
-  danger-text-light: "#c81e3b"
-  danger-text-dark: "#ff7a8f"
+  danger-red-light: "#dd2334"
+  danger-red-badge-dark: "#dd2334"
+  danger-soft-light: "#ffe3de"
+  danger-soft-dark: "rgba(185, 24, 40, 0.22)"
+  danger-text-light: "#b81b2a"
+  danger-text-dark: "#ff8a82"
   warning-amber: "#d97706"
   warning-soft-light: "#fef5dc"
   warning-text-light: "#854d0e"
@@ -91,9 +100,10 @@ typography:
     fontWeight: 600
     lineHeight: 1
 rounded:
-  control: "6px"
-  card: "8px"
-  input: "8px"
+  control: "8px"
+  card: "12px"
+  input: "12px"
+  popover: "12px"
   bubble: "18px"
   composer: "20px"
   pill: "9999px"
@@ -118,10 +128,10 @@ components:
     rounded: "{rounded.control}"
     padding: "8px 14px"
   button-tint:
-    backgroundColor: "{colors.active-tint-light}"
+    backgroundColor: "{colors.tint-light}"
     textColor: "{colors.messenger-blue-text-light}"
     rounded: "{rounded.control}"
-    padding: "8px 12px"
+    padding: "8px 16px"
   button-warning-tint:
     backgroundColor: "{colors.warning-soft-light}"
     textColor: "{colors.warning-text-light}"
@@ -136,7 +146,7 @@ components:
     backgroundColor: "{colors.surface-light}"
     textColor: "{colors.text-primary-light}"
     rounded: "{rounded.card}"
-    padding: "20px"
+    padding: "16px"
   input:
     backgroundColor: "{colors.input-light}"
     textColor: "{colors.text-primary-light}"
@@ -171,20 +181,21 @@ A ambição de design aparece em precisão, contraste e ritmo previsível. Contr
 Paleta contida baseada em neutros do Facebook Web com quatro acentos semânticos estritamente funcionais.
 
 ### Primary
-- **Messenger Blue** (`#0866ff`, hover `#075ce5`): botões primários, indicador de aba ativa, toggle ligado e bolha de saída do vendedor.
-- **Messenger Blue Text** (`#0064d1` no claro / `#70b4ff` no escuro): texto e ícones sobre superfícies tintadas azuis (`active-tint`) com contraste AA garantido.
+- **Messenger Blue** (`#0866ff`, hover `#075ce5`): botões primários, indicador de aba ativa (`3px`), círculo de ícone do item ativo na sidebar, toggle ligado e bolha de saída do vendedor.
+- **Messenger Blue Text** (`#0064d1` no claro / `#75b6ff` no escuro): texto e ícones sobre superfícies tintadas azuis (`#ddedfe` / `rgba(29, 133, 252, 0.2)`) com contraste AA garantido.
 
 ### Neutral
-- **Canvas** (`#f0f2f5` claro / `#18191a` escuro): fundo base das três superfícies.
-- **Surface** (`#ffffff` claro / `#242526` escuro): cards, topbar, composer e modais leves.
-- **Surface Alt** (`#f7f8fa` claro / `#2c2d2f` escuro): áreas aninhadas sutis (listas de modelos, logs, exemplos).
-- **Input / Secondary** (`#f0f2f5` / `#e4e6eb` claro; `#3a3b3c` escuro): campos de formulário, botões secundários e círculos de ícone.
-- **Dividers** (`#ced0d4` / `#e4e6eb` claro; `#3e4042` / `#323436` escuro): linhas de separação interna e bordas sutis de card.
-- **Text Primary / Secondary / Muted**: `#050505` / `#65676b` no claro; `#e4e6eb` / `#b0b3b8` / `#9a9da3` no escuro.
+- **Canvas (`--web-wash`)** (`#f2f4f7` claro / `#1c1c1d` escuro): fundo base das três superfícies.
+- **Surface (`--card-background`)** (`#ffffff` claro / `#252728` escuro): cards, topbar, sidebar e composer.
+- **Surface Alt (`--card-background-flat`)** (`#f8f9fb` claro / `#333334` escuro): áreas aninhadas sutis (listas de modelos, logs, exemplos).
+- **Popover (`--popover-background`)** (`#ffffff` claro / `#3b3c3e` escuro): dropdowns (`Select`) e barras flutuantes injetadas no Facebook.
+- **Input / Search Pill / Secondary**: inputs de formulário com fundo `--fb-input` (`#ffffff` / `#242526`) + borda `--fb-input-border` (`#ced0d4` / `#3e4042`); barras de busca/composer com `--fb-input-bar` (`#f0f2f5` / `#333334`) em pílula; botões secundários e círculos de ícone com `#e2e5e9` / `rgba(255, 255, 255, 0.1)`.
+- **Dividers**: `#d0d3d7` / `#e2e5e9` claro; `#46484b` / `rgba(255, 255, 255, 0.08)` escuro.
+- **Text Primary / Secondary / Section / Muted**: `#080809` / `#65686c` / `#4b4c4f` no claro; `#e2e5e9` / `#b0b3b8` / `#bcc0c4` / `#9a9da3` no escuro.
 
 ### Semantic
-- **Success Green** (`#31a24c`, soft `#e7f6ec`, text `#1e7e34` claro / `#6ce08a` escuro): conexão ativa, IA ligada, ajuste aplicado.
-- **Danger Red** (`#e41e3f` claro / `#f02849` escuro; badge `#e41e3f` claro / `#c81e3b` escuro; text `#c81e3b` claro / `#ff7a8f` escuro): erros, desconexão, descarte e contadores de pendência com texto branco ≥ 4.5:1.
+- **Success Green** (`#24832c` claro / `#3fbb46` escuro; soft `#deefe1` / `#1f3520`; text `#1c6b23` / `#6ce08a`): conexão ativa, IA ligada, ajuste aplicado.
+- **Danger Red** (`#dd2334` claro / `#ff7c74` escuro; badge `#dd2334`; soft `#ffe3de` / `rgba(185, 24, 40, 0.22)`; text `#b81b2a` / `#ff8a82`): erros, desconexão, descarte e contadores de pendência com texto branco ≥ 4.5:1.
 - **Warning Amber** (`#d97706` claro / `#f7b928` escuro; soft `#fef5dc`, text `#854d0e` claro / `#fcd364` escuro): revisão humana, pausa manual e alertas não bloqueantes.
 - **Domain Purple** (soft `#f3e8ff`, text `#7e22ce` claro / `#d8b4fe` escuro): exclusivo para badge de domínio *Estilo* no Chat IA.
 
@@ -219,26 +230,27 @@ Mesma pilha nativa do Facebook Marketplace Desktop (Windows/macOS/Linux), sem do
 
 - **Popup:** largura fixa `360px`, padding interno `14px`, ritmo vertical `12px` entre cards. Estado de loading espelha a altura final via skeleton para evitar salto vertical.
 - **SidePanel (`320px–400px`):** `h-screen flex flex-col overflow-hidden` em todas as abas, cabeçalho fixo com abas e área rolável com `scrollbar-gutter: stable` para eliminar layout shift horizontal ao trocar abas.
-- **Options:** shell full-width estilo Facebook Marketplace Seller Dashboard — topbar fixa `56px` ponta a ponta (`px-4`), sidebar esquerda ancorada `260px` (`lg:280px`) com superfície `--fb-surface`, borda direita hairline, sticky (`top-14 h-[calc(100vh-3.5rem)]`) e controles de *Aparência* / *Painel lateral* no rodapé; área principal fluida (`min-w-0 flex-1 px-6 py-6 lg:px-8`) com conteúdo até `max-w-[1400px]`. No mobile/janela estreita (`<md`), a navegação vira barra horizontal rolável e o card *Aparência* desce para baixo do conteúdo principal.
-- **Master-detail (Produtos):** grade `lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[336px_minmax(0,1fr)]` (lista sticky `max-h-[calc(100vh-11.5rem)] overflow-y-auto` + editor fluido).
-- **Cadência de espaçamento:** base de `4px` (`gap-1.5` 6px, `gap-2` 8px, `gap-3` 12px, `gap-4` 16px, `gap-5` 20px, `gap-6` 24px). Mais respiro entre cards (`20px`) do que dentro de grupos relacionados (`6px–12px`).
+- **Options:** shell full-width 1:1 com o Facebook Marketplace Seller Dashboard — topbar fixa `56px` ponta a ponta (`px-4`), sidebar esquerda ancorada `300px` (`lg:340px`, `xl:360px`) com superfície `--fb-surface`, sombra `--fb-shadow-sidebar` (`--shadow-persistent`), cabeçalho `Painel` + CTA de-emphasized azul `36px`, itens `52px` com estado ativo em fundo neutro suave (`--fb-nav-active`) + círculo `36×36px` azul `#0866ff` com ícone branco `20×20px`, e *Aparência* no rodapé; área principal centralizada (`max-w-[1040px]` para formulários, `max-w-[1200px]` para Produtos). No mobile/janela estreita (`<md`), a navegação vira barra horizontal rolável e *Aparência* desce para baixo do conteúdo principal.
+- **Master-detail (Produtos):** grade `lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[336px_minmax(0,1fr)]` com busca em pílula `36px` + chips de status (`Todos` / `Disponível` / `Reservado` / `Vendido`) acima da lista sticky + editor fluido.
+- **Cadência de espaçamento:** base de `4px` (`gap-1.5` 6px, `gap-2` 8px, `gap-3` 12px, `gap-4` 16px). Cards e ritmo entre cards padronizados em `16px` (`p-4`, `space-y-4`), espelhando o Seller Dashboard.
 
 ## Elevation & Depth
 
-Hierarquia construída principalmente por camadas tonais (`bg` → `surface` → `surface-alt`) acompanhadas de sombras curtas e discretas.
+Hierarquia construída principalmente por camadas tonais (`bg` → `surface` → `surface-alt` → `popover`) acompanhadas de sombras curtas e discretas do FDS.
 
 **Shadow Vocabulary**
-- **Card (`--fb-shadow-card`):** `0 1px 2px rgba(0, 0, 0, 0.1)` (claro) / `0 1px 2px rgba(0, 0, 0, 0.25)` (escuro), combinada com borda hairline sutil (`75%` de `--fb-divider-subtle`).
-- **Topbar (`--fb-shadow-topbar`):** `0 2px 4px rgba(0, 0, 0, 0.08)` (claro) / linha `0 1px 0 #3e4042` (escuro).
-- **Popover (`--fb-shadow-popover`):** `0 12px 28px rgba(0, 0, 0, 0.2), 0 2px 4px rgba(0, 0, 0, 0.1)` (claro) / variante mais profunda no escuro — restrita a menus suspensos e barras flutuantes injetadas.
+- **Card (`--fb-shadow-card`):** `0 1px 2px rgba(0, 0, 0, 0.12)` (claro) / `0 1px 2px rgba(0, 0, 0, 0.2)` (escuro), combinada com borda hairline `--fb-divider-subtle`.
+- **Topbar (`--fb-shadow-topbar`):** `0 1px 2px rgba(0, 0, 0, 0.1)` (claro) / `0 1px 0 rgba(255, 255, 255, 0.08)` (escuro).
+- **Sidebar (`--fb-shadow-sidebar`):** `0 0 12px rgba(52, 72, 84, 0.05)` (claro) / `0 0 12px rgba(28, 43, 51, 0.6)` (escuro).
+- **Popover (`--fb-shadow-popover`):** `0 8px 20px 0 rgba(0, 0, 0, 0.2), 0 2px 4px 0 rgba(0, 0, 0, 0.1)` (claro) / variante mais profunda no escuro — restrita a menus suspensos (`Select`) e barras flutuantes injetadas.
 
 ## Shapes
 
-- **Botões e controles de barra:** cantos suaves (`6px`).
-- **Cards, inputs, textareas, notices e dropdowns:** cantos moderados (`8px`).
-- **Bolhas de mensagem estilo Messenger:** `18px` com canto inferior ancorado em `4px`.
+- **Botões e controles de barra:** `8px` (`--button-corner-radius`), altura padrão `36px` (`h-9`).
+- **Cards, inputs, textareas, notices e popovers:** `12px` (`--card-corner-radius` / `--input-corner-radius` / `--dialog-corner-radius`).
+- **Bolhas de mensagem estilo Messenger:** `18px` com canto inferior ancorado em `4px`, padding `8px 12px` e fundo recebido `--fb-chat-incoming` (`#f0f0f0` / `#303030`).
 - **Composer do Chat IA:** `20px`.
-- **Pílulas, avatares, badges, filtros e botões só-ícone:** totalmente arredondados (`9999px`).
+- **Campos de busca, pílulas, avatares, badges, filtros e botões só-ícone:** totalmente arredondados (`9999px`).
 
 ## Components
 

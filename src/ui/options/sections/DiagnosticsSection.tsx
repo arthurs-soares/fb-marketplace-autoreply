@@ -104,17 +104,17 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
   };
 
   return (
-    <section className="space-y-5">
+    <section className="space-y-4">
       <SectionHeader title="Diagnóstico" />
 
       {/* Ações principais */}
-      <div className="fb-card space-y-4 p-5">
+      <div className="fb-card space-y-4 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void handleRunDiagnostics()}
             disabled={running}
-            className="fb-btn-primary px-4 py-2 text-[13px]"
+            className="fb-btn-primary h-9 px-4 text-[13px]"
           >
             <ScanSearch className="h-4 w-4" />
             {running ? 'Analisando...' : 'Testar seletores'}
@@ -124,7 +124,7 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
             type="button"
             onClick={() => void handleForceScan()}
             disabled={forcing}
-            className="fb-btn-secondary px-4 py-2 text-[13px]"
+            className="fb-btn-secondary h-9 px-4 text-[13px]"
           >
             <Play className="h-3.5 w-3.5" />
             {forcing ? 'Disparando...' : 'Processar agora'}
@@ -133,7 +133,7 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
           <button
             type="button"
             onClick={() => sendRuntimeMessage({ type: 'OPEN_OR_FOCUS_MARKETPLACE' })}
-            className="fb-btn-tint px-3.5 py-2 text-[13px]"
+            className="fb-btn-tint h-9 px-4 text-[13px]"
           >
             Abrir Inbox
             <ArrowUpRight className="h-4 w-4" />
@@ -225,7 +225,7 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
 
       {/* Conversas com IA desligada ou pausada */}
       {pausedThreads.length > 0 && (
-        <div className="fb-card space-y-3 p-5">
+        <div className="fb-card space-y-3 p-4">
           <CardHeader title="Conversas com IA desligada ou pausada" />
           <div className="divide-y divide-fb-divider-subtle">
             {pausedThreads.map((ts) => {

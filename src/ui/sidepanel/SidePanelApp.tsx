@@ -283,9 +283,9 @@ export function SidePanelApp() {
             onClick={() => chrome.runtime.openOptionsPage()}
             title="Configurações"
             aria-label="Abrir configurações"
-            className="fb-icon-circle h-8 w-8 shrink-0"
+            className="fb-icon-circle h-9 w-9 shrink-0"
           >
-            <Settings className="h-4 w-4" />
+            <Settings className="h-[18px] w-[18px]" />
           </button>
         </div>
 
@@ -308,7 +308,7 @@ export function SidePanelApp() {
                 tabIndex={active ? 0 : -1}
                 onClick={() => setTab(item.id)}
                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                className={`relative flex flex-1 items-center justify-center gap-1.5 rounded-t-md px-1.5 py-2.5 text-[12px] font-semibold transition ${
+                className={`relative flex flex-1 items-center justify-center gap-1.5 rounded-lg px-1.5 py-2.5 text-[12px] font-semibold transition ${
                   active
                     ? 'text-fb-blue-text'
                     : 'text-fb-secondary-text hover:bg-fb-hover hover:text-fb-primary'
@@ -424,12 +424,12 @@ export function SidePanelApp() {
                   </div>
 
                   {/* Mensagem do comprador em bolha Messenger */}
-                  <div className="rounded-[18px] rounded-bl-[4px] bg-fb-input px-3.5 py-2.5 text-[13px] leading-snug text-fb-primary whitespace-pre-wrap">
+                  <div className="rounded-[18px] rounded-bl-[4px] bg-fb-chat-incoming px-3 py-2 text-[13px] leading-snug text-fb-primary whitespace-pre-wrap">
                     {item.lastBuyerMessage}
                   </div>
 
                   {/* Motivo do escalonamento */}
-                  <p className="rounded-lg bg-fb-amber-soft px-2.5 py-1.5 text-[12px] leading-snug text-fb-amber-text">
+                  <p className="rounded-xl bg-fb-amber-soft px-3 py-2 text-[12px] leading-snug text-fb-amber-text">
                     {item.reason}
                     {item.missingInfo.length > 0 && (
                       <span className="opacity-85"> · Falta: {item.missingInfo.join(', ')}</span>
@@ -461,7 +461,7 @@ export function SidePanelApp() {
                       type="button"
                       disabled={busyId === item.id || !getDraftText(item).trim()}
                       onClick={() => void handleSendReview(item)}
-                      className="fb-btn-primary px-4 py-1.5 text-[13px]"
+                      className="fb-btn-primary h-9 px-4 text-[13px]"
                     >
                       <Send className="h-3.5 w-3.5" />
                       {busyId === item.id ? 'Enviando...' : 'Enviar'}
@@ -571,7 +571,7 @@ export function SidePanelApp() {
                   const resp = await sendRuntimeMessage({ type: 'FORCE_SCAN_ACTIVE_TAB' });
                   if (!resp.ok) setFeedback({ type: 'err', text: resp.error });
                 }}
-                className="fb-btn-primary px-3 py-1.5 text-[12px]"
+                className="fb-btn-primary h-8 px-3 text-[12px]"
               >
                 <Play className="h-3 w-3 fill-current" />
                 Processar
@@ -728,7 +728,7 @@ export function SidePanelApp() {
             </Field>
 
             {hasLearnedStyle && (
-              <div className="rounded-lg bg-fb-surface-alt px-3 py-2.5 border border-fb-divider-subtle">
+              <div className="rounded-xl border border-fb-divider-subtle bg-fb-surface-alt px-3.5 py-2.5">
                 <Toggle
                   size="sm"
                   checked={pgUseStyle}
@@ -742,7 +742,7 @@ export function SidePanelApp() {
               type="button"
               disabled={pgRunning || !pgBuyerMessage.trim()}
               onClick={() => void handleRunPlayground()}
-              className="fb-btn-primary w-full py-2 text-[13px]"
+              className="fb-btn-primary h-9 w-full px-4 text-[13px]"
             >
               {pgRunning ? 'Simulando...' : 'Simular resposta'}
             </button>
