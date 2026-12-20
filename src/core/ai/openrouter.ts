@@ -1,6 +1,7 @@
 import type { AIReplyDecision, ModelInfo, OpenRouterConfig } from '../../shared/types';
 import { parseDecisionJson } from './jsonParser';
 import type { BuiltPrompt } from './promptBuilder';
+import { createHttpError, type RawJsonResult } from './provider';
 
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 
@@ -74,6 +75,17 @@ interface OpenRouterChatPayload {
   };
 }
 
+export function normalizeOpenRouterApiKey(raw?: string): string {
+  if (!raw) return '';
+  let key = raw.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+  key = key.replace(/^['"]+|['"]+$/g, '').trim();
+  key = key.replace(/^OPENROUTER_API_KEY\s*=\s*/i, '').trim();
+  key = key.replace(/^Authorization:\s*/i, '').trim();
+  key = key.replace(/^(?:Bearer\s+)+/i, '').trim();
+  key = key.replace(/^['"]+|['"]+$/g, '').trim();
+  return key;
+}
+
 function getHeaders(apiKey?: string): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -81,8 +93,9 @@ function getHeaders(apiKey?: string): Record<string, string> {
     'HTTP-Referer': 'https://github.com/fb-marketplace-autoreply',
     'X-Title': 'Marketplace AutoReply AI',
   };
-  if (apiKey?.trim()) {
-    headers.Authorization = `Bearer ${apiKey.trim()}`;
+  const normalized = normalizeOpenRouterApiKey(apiKey);
+  if (normalized) {
+    headers.Authorization = `Bearer ${normalized}`;
   }
   return headers;
 }
@@ -120,7 +133,10 @@ export async function fetchOpenRouterModels(
 
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    throw new Error(`OpenRouter /models retornou HTTP ${res.status}${text ? `: ${text.slice(0, 160)}` : ''}`);
+    throw createHttpError(
+      `OpenRouter /models retornou HTTP ${res.status}${text ? `: ${text.slice(0, 160)}` : ''}`,
+      res.status
+    );
   }
 
   const payload = (await res.json()) as OpenRouterModelsPayload;
@@ -169,16 +185,6 @@ function shouldDisableOpenRouterReasoning(modelId: string): boolean {
     lower.includes('thinking') ||
     lower.includes('qwen3')
   );
-}
-
-export interface RawJsonResult {
-  text: string;
-  finishReason?: string | null;
-  usage?: {
-    promptTokens?: number;
-    completionTokens?: number;
-    totalTokens?: number;
-  };
 }
 
 async function postOpenRouterChat(
@@ -240,7 +246,7 @@ export async function callOpenRouterJson(
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal
 ): Promise<RawJsonResult> {
-  if (!config.apiKey?.trim()) {
+  if (!normalizeOpenRouterApiKey(config.apiKey)) {
     throw new Error('OpenRouter não conectado. Clique em "Conectar com OpenRouter" ou informe sua API Key.');
   }
   if (!config.selectedModel?.trim()) {
@@ -311,11 +317,14 @@ export async function callOpenRouterJson(
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    const err = new Error(
-      `OpenRouter HTTP ${res.status}${errText ? `: ${errText.slice(0, 220)}` : ''}`
-    ) as Error & { status?: number };
-    err.status = res.status;
-    throw err;
+    const hint =
+      res.status === 401 && /missing authentication header/i.test(errText)
+        ? ' Verifique se a chave começa com "sk-or-v1-..." e foi colada sem aspas, "Bearer " ou texto extra.'
+        : '';
+    throw createHttpError(
+      `OpenRouter HTTP ${res.status}${errText ? `: ${errText.slice(0, 220)}` : ''}${hint}`,
+      res.status
+    );
   }
 
   const data = (await res.json()) as OpenRouterChatPayload;

@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { callGeminiDecision, fetchGeminiModels } from '../core/ai/gemini';
-import { callOpenRouterDecision, fetchOpenRouterModels } from '../core/ai/openrouter';
-import { generateAIReplyDecision } from '../core/ai/provider';
+import {
+  callOpenRouterDecision,
+  fetchOpenRouterModels,
+  normalizeOpenRouterApiKey,
+} from '../core/ai/openrouter';
+import { generateAIReplyDecision, listProviderModels } from '../core/ai/provider';
 import type { BuiltPrompt } from '../core/ai/promptBuilder';
 import { DEFAULT_PROVIDER_CONFIG } from '../shared/defaults';
 import type { GeminiConfig, OpenRouterConfig } from '../shared/types';
@@ -219,5 +223,99 @@ describe('OpenRouter & Google Gemini API providers', () => {
     expect(dec.action).toBe('reply');
     expect(dec.confidence).toBe(0.94);
     expect(dec.replyText).toBe('Olá! Sim, ainda está disponível.');
+  });
+
+  it('listProviderModels faz retry no OpenRouter quando /models retorna 503', async () => {
+    const modelsFetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('Service Unavailable', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 'google/gemini-2.5-flash',
+                name: 'Gemini 2.5 Flash',
+                pricing: { prompt: '0.00000015', completion: '0.0000006' },
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      );
+
+    const cfg = structuredClone(DEFAULT_PROVIDER_CONFIG);
+    cfg.openrouter.apiKey = 'sk-or-test';
+
+    const models = await listProviderModels(
+      cfg,
+      'openrouter',
+      modelsFetch as unknown as typeof fetch
+    );
+    expect(modelsFetch).toHaveBeenCalledTimes(2);
+    expect(models).toHaveLength(1);
+    expect(models[0].id).toBe('google/gemini-2.5-flash');
+  });
+
+  it('OpenRouter: normaliza chave colada com prefixo/aspas/caracteres invisíveis e orienta no HTTP 401', async () => {
+    expect(normalizeOpenRouterApiKey('  "Bearer sk-or-v1-abc123"  ')).toBe('sk-or-v1-abc123');
+    expect(normalizeOpenRouterApiKey("OPENROUTER_API_KEY='sk-or-v1-xyz'")).toBe('sk-or-v1-xyz');
+    expect(normalizeOpenRouterApiKey('\u200BAuthorization: Bearer Bearer sk-or-v1-clean\uFEFF')).toBe(
+      'sk-or-v1-clean'
+    );
+    expect(normalizeOpenRouterApiKey('  ""  ')).toBe('');
+
+    const okFetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content:
+                  '{"action":"reply","confidence":0.95,"intent":"availability","replyText":"Sim!","reason":"ok"}',
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      )
+    );
+
+    await callOpenRouterDecision(
+      {
+        apiKey: 'Bearer "sk-or-v1-abc123"',
+        authMethod: 'api_key',
+        selectedModel: 'google/gemini-2.5-flash',
+      },
+      samplePrompt,
+      okFetch as unknown as typeof fetch
+    );
+    expect(okFetch).toHaveBeenCalledWith(
+      expect.stringContaining('/chat/completions'),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer sk-or-v1-abc123',
+        }),
+      })
+    );
+
+    const errFetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ error: { message: 'Missing Authentication header', code: 401 } }),
+        { status: 401 }
+      )
+    );
+
+    await expect(
+      callOpenRouterDecision(
+        {
+          apiKey: 'chave-invalida',
+          authMethod: 'api_key',
+          selectedModel: 'google/gemini-2.5-flash',
+        },
+        samplePrompt,
+        errFetch as unknown as typeof fetch
+      )
+    ).rejects.toThrow(/sk-or-v1-/);
   });
 });

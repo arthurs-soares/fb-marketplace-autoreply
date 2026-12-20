@@ -9,9 +9,35 @@ import {
   callOpenRouterDecision,
   callOpenRouterJson,
   fetchOpenRouterModels,
-  type RawJsonResult,
+  normalizeOpenRouterApiKey,
 } from './openrouter';
 import type { BuiltPrompt } from './promptBuilder';
+
+export interface TokenUsage {
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+}
+
+export interface RawJsonResult {
+  text: string;
+  finishReason?: string | null;
+  usage?: TokenUsage;
+}
+
+export function createHttpError(message: string, status: number): Error & { status: number } {
+  const err = new Error(message) as Error & { status: number };
+  err.status = status;
+  return err;
+}
+
+export function mergeTokenUsage(a?: TokenUsage, b?: TokenUsage): TokenUsage {
+  return {
+    promptTokens: (a?.promptTokens ?? 0) + (b?.promptTokens ?? 0) || undefined,
+    completionTokens: (a?.completionTokens ?? 0) + (b?.completionTokens ?? 0) || undefined,
+    totalTokens: (a?.totalTokens ?? 0) + (b?.totalTokens ?? 0) || undefined,
+  };
+}
 
 const REQUEST_TIMEOUT_MS = 25_000;
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
@@ -67,7 +93,7 @@ export function getActiveModelName(providerConfig: ProviderConfig, provider?: Pr
 export function isProviderConfigured(providerConfig: ProviderConfig, provider?: ProviderId): boolean {
   const target = provider ?? providerConfig.activeProvider;
   if (target === 'openrouter') {
-    return Boolean(providerConfig.openrouter.apiKey.trim());
+    return Boolean(normalizeOpenRouterApiKey(providerConfig.openrouter.apiKey));
   }
   if (providerConfig.gemini.authMethod === 'google_oauth') {
     return (
@@ -174,6 +200,48 @@ export async function generateStructuredJson(
           ),
     2
   );
+}
+
+export async function generateParsedJsonWithRetry<T extends { usage?: TokenUsage }>(params: {
+  providerConfig: ProviderConfig;
+  prompt: BuiltPrompt;
+  openRouterSchema: Record<string, unknown>;
+  geminiSchema: Record<string, unknown>;
+  maxTokens: number;
+  retryMaxTokens: number;
+  temperature: number;
+  retryInstruction: string;
+  parse: (rawText: string, isRetry: boolean) => T;
+  fetchImpl?: typeof fetch;
+}): Promise<T> {
+  const callModel = (activePrompt: BuiltPrompt, maxTokens: number) =>
+    generateStructuredJson(
+      params.providerConfig,
+      activePrompt,
+      {
+        openRouterSchema: params.openRouterSchema,
+        geminiSchema: params.geminiSchema,
+        maxTokens,
+        temperature: params.temperature,
+      },
+      params.fetchImpl ?? fetch
+    );
+
+  const first = await callModel(params.prompt, params.maxTokens);
+  try {
+    const parsed = params.parse(first.text, false);
+    parsed.usage = first.usage;
+    return parsed;
+  } catch {
+    const retryPrompt: BuiltPrompt = {
+      ...params.prompt,
+      systemPrompt: `${params.prompt.systemPrompt}\n\n${params.retryInstruction}`,
+    };
+    const second = await callModel(retryPrompt, params.retryMaxTokens);
+    const parsed = params.parse(second.text, true);
+    parsed.usage = mergeTokenUsage(first.usage, second.usage);
+    return parsed;
+  }
 }
 
 export async function testProviderConnection(

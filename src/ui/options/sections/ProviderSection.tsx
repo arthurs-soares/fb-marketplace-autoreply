@@ -1,26 +1,39 @@
-import { Check, Copy, ExternalLink, LogIn, PlugZap } from 'lucide-react';
+import { Check, Copy, ExternalLink, Eye, EyeOff, LogIn, PlugZap } from 'lucide-react';
 import { useState } from 'react';
+import { normalizeOpenRouterApiKey } from '../../../core/ai/openrouter';
 import { getGoogleOAuthRedirectUri } from '../../../core/auth/googleOAuth';
 import type { ModelsResponseData } from '../../../shared/messages';
 import type { ExtensionStorageState, ProviderId } from '../../../shared/types';
 import { ModelSelector } from '../../components/ModelSelector';
-import { Field, Notice, SegmentedControl, StatusDot } from '../../components/Primitives';
+import {
+  CardHeader,
+  Field,
+  Notice,
+  SectionHeader,
+  SegmentedControl,
+  StatusDot,
+} from '../../components/Primitives';
 import { sendRuntimeMessage } from '../../hooks/useExtensionState';
 
 interface ProviderSectionProps {
   state: ExtensionStorageState;
   mutate: (updater: (draft: ExtensionStorageState) => void) => Promise<ExtensionStorageState>;
+  hasUnsavedChanges?: boolean;
 }
 
-export function ProviderSection({ state, mutate }: ProviderSectionProps) {
+export function ProviderSection({ state, mutate, hasUnsavedChanges = false }: ProviderSectionProps) {
   const [connecting, setConnecting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'warning' | 'err'; text: string } | null>(null);
   const [copiedUri, setCopiedUri] = useState(false);
+  const [showOpenRouterKey, setShowOpenRouterKey] = useState(false);
 
   const active = state.provider.activeProvider;
   const googleRedirectUri = getGoogleOAuthRedirectUri();
+  const normalizedOpenRouterKey = normalizeOpenRouterApiKey(state.provider.openrouter.apiKey);
+  const hasInvalidOpenRouterKeyFormat =
+    Boolean(normalizedOpenRouterKey) && !normalizedOpenRouterKey.startsWith('sk-or-');
 
   const setActiveProvider = async (provider: ProviderId) => {
     await mutate((draft) => {
@@ -83,6 +96,13 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
   };
 
   const handleTestConnection = async () => {
+    if (hasUnsavedChanges) {
+      setStatusMsg({
+        type: 'warning',
+        text: 'Salve as alterações no topo antes de testar a conexão.',
+      });
+      return;
+    }
     setTesting(true);
     setStatusMsg(null);
     const resp = await sendRuntimeMessage<{
@@ -118,12 +138,7 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
 
   return (
     <section className="space-y-5">
-      <header className="space-y-1">
-        <h2 className="text-[20px] font-bold tracking-tight text-fb-primary">IA & Modelos</h2>
-        <p className="text-[13px] text-fb-secondary-text">
-          Escolha o provedor, conecte sua conta ou chave e selecione o modelo desejado.
-        </p>
-      </header>
+      <SectionHeader title="IA & Modelos" />
 
       {/* Cards de seleção de provedor */}
       <div className="grid gap-3 sm:grid-cols-2">
@@ -146,6 +161,7 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
             <button
               key={item.id}
               type="button"
+              aria-pressed={isActive}
               onClick={() => void setActiveProvider(item.id)}
               className={`rounded-lg border p-4 text-left shadow-fb-card transition ${
                 isActive
@@ -163,7 +179,7 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                 </span>
                 <StatusDot tone={isActive ? 'success' : 'neutral'} />
               </div>
-              <p className="mt-1 text-[12.5px] text-fb-secondary-text">{item.subtitle}</p>
+              <p className="mt-1 text-[12px] text-fb-secondary-text">{item.subtitle}</p>
             </button>
           );
         })}
@@ -173,25 +189,22 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
       {active === 'openrouter' && (
         <div className="space-y-4">
           <div className="fb-card space-y-4 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-[15px] font-bold text-fb-primary">Autenticação</h3>
-                <p className="text-[12.5px] text-fb-secondary-text">
-                  Entre com Google via OAuth PKCE ou cole uma API Key.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleOpenRouterOAuth()}
-                disabled={connecting}
-                className="fb-btn-primary px-3.5 py-2 text-[13px]"
-              >
-                <LogIn className="h-4 w-4" />
-                {connecting ? 'Conectando...' : 'Conectar com OpenRouter'}
-              </button>
-            </div>
+            <CardHeader
+              title="Autenticação"
+              actions={
+                <button
+                  type="button"
+                  onClick={() => void handleOpenRouterOAuth()}
+                  disabled={connecting}
+                  className="fb-btn-primary px-3.5 py-2 text-[13px]"
+                >
+                  <LogIn className="h-4 w-4" />
+                  {connecting ? 'Conectando...' : 'Conectar com OpenRouter'}
+                </button>
+              }
+            />
 
-            {state.provider.openrouter.apiKey && (
+            {normalizedOpenRouterKey && (
               <div className="flex items-center justify-between rounded-lg border border-fb-divider-subtle bg-fb-surface-alt px-3.5 py-2.5 text-[13px]">
                 <span className="inline-flex items-center gap-2 font-medium text-fb-primary">
                   <StatusDot tone="success" />
@@ -216,6 +229,11 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
             <div className="border-t border-fb-divider-subtle pt-4">
               <Field
                 label="API Key manual"
+                hint={
+                  hasInvalidOpenRouterKeyFormat
+                    ? 'A chave do OpenRouter normalmente começa com "sk-or-v1-...". Confira o valor colado sem aspas ou texto extra.'
+                    : undefined
+                }
                 action={
                   <a
                     href="https://openrouter.ai/keys"
@@ -228,19 +246,43 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                   </a>
                 }
               >
-                <input
-                  type="password"
-                  value={state.provider.openrouter.apiKey}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    void mutate((draft) => {
-                      draft.provider.openrouter.apiKey = value;
-                      draft.provider.openrouter.authMethod = value.trim() ? 'api_key' : 'none';
-                    });
-                  }}
-                  placeholder="sk-or-v1-..."
-                  className="w-full px-3 py-2 font-mono text-[13px]"
-                />
+                {(id) => (
+                  <div className="flex items-center gap-2">
+                    <input
+                      id={id}
+                      type={showOpenRouterKey ? 'text' : 'password'}
+                      value={state.provider.openrouter.apiKey}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        void mutate((draft) => {
+                          draft.provider.openrouter.apiKey = value;
+                          draft.provider.openrouter.authMethod = normalizeOpenRouterApiKey(value)
+                            ? 'api_key'
+                            : 'none';
+                        });
+                      }}
+                      placeholder="sk-or-v1-..."
+                      className="w-full px-3 py-2 font-mono text-[13px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowOpenRouterKey((v) => !v)}
+                      title={showOpenRouterKey ? 'Ocultar chave' : 'Mostrar chave'}
+                      aria-label={
+                        showOpenRouterKey
+                          ? 'Ocultar API Key do OpenRouter'
+                          : 'Mostrar API Key do OpenRouter'
+                      }
+                      className="fb-icon-circle h-9 w-9 shrink-0"
+                    >
+                      {showOpenRouterKey ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                )}
               </Field>
             </div>
           </div>
@@ -266,6 +308,7 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
           <div className="fb-card space-y-4 p-5">
             <div className="max-w-xs">
               <SegmentedControl
+                ariaLabel="Método de autenticação Gemini"
                 size="sm"
                 value={
                   state.provider.gemini.authMethod === 'google_oauth'
@@ -287,7 +330,6 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
             {state.provider.gemini.authMethod !== 'google_oauth' ? (
               <Field
                 label="Chave da API Gemini"
-                hint="Conecta diretamente em generativelanguage.googleapis.com."
                 action={
                   <a
                     href="https://aistudio.google.com/apikey"
@@ -300,23 +342,29 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                   </a>
                 }
               >
-                <input
-                  type="password"
-                  value={state.provider.gemini.apiKey}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    void mutate((draft) => {
-                      draft.provider.gemini.apiKey = value;
-                      draft.provider.gemini.authMethod = value.trim() ? 'api_key' : 'none';
-                    });
-                  }}
-                  placeholder="AIzaSy..."
-                  className="w-full px-3 py-2 font-mono text-[13px]"
-                />
+                {(id) => (
+                  <input
+                    id={id}
+                    type="password"
+                    value={state.provider.gemini.apiKey}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      void mutate((draft) => {
+                        draft.provider.gemini.apiKey = value;
+                        draft.provider.gemini.authMethod = value.trim() ? 'api_key' : 'none';
+                      });
+                    }}
+                    placeholder="AIzaSy..."
+                    className="w-full px-3 py-2 font-mono text-[13px]"
+                  />
+                )}
               </Field>
             ) : (
               <div className="space-y-3.5">
-                <Field label="URI de redirecionamento autorizada">
+                <div className="space-y-1.5">
+                  <span className="block text-[13px] font-semibold text-fb-primary">
+                    URI de redirecionamento autorizada
+                  </span>
                   <div className="flex items-center gap-2 rounded-lg border border-fb-divider-subtle bg-fb-surface-alt px-3 py-2">
                     <code className="flex-1 truncate text-[12px] text-fb-secondary-text">
                       {googleRedirectUri}
@@ -330,36 +378,42 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                       {copiedUri ? 'Copiado' : 'Copiar'}
                     </button>
                   </div>
-                </Field>
+                </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="OAuth Client ID">
-                    <input
-                      type="text"
-                      value={state.provider.gemini.oauthClientId}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        void mutate((draft) => {
-                          draft.provider.gemini.oauthClientId = val;
-                        });
-                      }}
-                      placeholder="123456-xxx.apps.googleusercontent.com"
-                      className="w-full px-3 py-2 font-mono text-[13px]"
-                    />
+                    {(id) => (
+                      <input
+                        id={id}
+                        type="text"
+                        value={state.provider.gemini.oauthClientId}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          void mutate((draft) => {
+                            draft.provider.gemini.oauthClientId = val;
+                          });
+                        }}
+                        placeholder="123456-xxx.apps.googleusercontent.com"
+                        className="w-full px-3 py-2 font-mono text-[13px]"
+                      />
+                    )}
                   </Field>
                   <Field label="Project ID (opcional)">
-                    <input
-                      type="text"
-                      value={state.provider.gemini.oauthProjectId}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        void mutate((draft) => {
-                          draft.provider.gemini.oauthProjectId = val;
-                        });
-                      }}
-                      placeholder="meu-projeto-gcp"
-                      className="w-full px-3 py-2 font-mono text-[13px]"
-                    />
+                    {(id) => (
+                      <input
+                        id={id}
+                        type="text"
+                        value={state.provider.gemini.oauthProjectId}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          void mutate((draft) => {
+                            draft.provider.gemini.oauthProjectId = val;
+                          });
+                        }}
+                        placeholder="meu-projeto-gcp"
+                        className="w-full px-3 py-2 font-mono text-[13px]"
+                      />
+                    )}
                   </Field>
                 </div>
 
@@ -379,7 +433,7 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                   </button>
 
                   {geminiOauthValid && (
-                    <span className="inline-flex items-center gap-2 text-[12.5px] font-medium text-fb-secondary-text tabular-nums">
+                    <span className="inline-flex items-center gap-2 text-[12px] font-medium text-fb-secondary-text tabular-nums">
                       <StatusDot tone="success" />
                       Ativo até{' '}
                       {new Date(state.provider.gemini.oauthExpiresAt).toLocaleTimeString('pt-BR', {
@@ -423,7 +477,13 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
         {statusMsg && (
           <div className="flex-1 min-w-[220px]">
             <Notice
-              tone={statusMsg.type === 'ok' ? 'success' : 'error'}
+              tone={
+                statusMsg.type === 'ok'
+                  ? 'success'
+                  : statusMsg.type === 'warning'
+                    ? 'warning'
+                    : 'error'
+              }
               onDismiss={() => setStatusMsg(null)}
             >
               {statusMsg.text}
