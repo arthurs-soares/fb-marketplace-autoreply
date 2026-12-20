@@ -184,7 +184,7 @@ export async function testProviderConnection(
   const started = performance.now();
   const prompt: BuiltPrompt = {
     systemPrompt:
-      'Responda exclusivamente em JSON válido: {"action":"reply","confidence":0.99,"intent":"availability","replyText":"Olá! Sim, ainda está disponível.","reason":"Teste de conexão bem-sucedido.","missingInfo":[]}',
+      'Responda exclusivamente em JSON válido: {"action":"reply","confidence":0.99,"intent":"availability","replyMessages":["Olá! Sim, ainda está disponível."],"reason":"Teste OK.","missingInfo":[]}',
     userPrompt: 'Comprador perguntou: Oi, ainda está disponível?',
   };
 

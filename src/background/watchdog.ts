@@ -1,6 +1,7 @@
 import type { ExtensionMessage, MessageResponse } from '../shared/messages';
 import { appendLog, loadState, updateState } from '../shared/storage';
 import type { ExtensionStorageState } from '../shared/types';
+import { sanitizeFacebookMarketplaceUrl } from './messageSecurity';
 
 export const WATCHDOG_ALARM_NAME = 'marketplace-watchdog';
 export const DEFAULT_MARKETPLACE_INBOX_URL = 'https://www.facebook.com/marketplace/inbox';
@@ -173,10 +174,13 @@ export async function runWatchdogTick(): Promise<void> {
 }
 
 export async function openOrFocusMarketplaceTab(targetUrl?: string): Promise<chrome.tabs.Tab> {
-  const urlToOpen = targetUrl || DEFAULT_MARKETPLACE_INBOX_URL;
+  const safeTargetUrl = targetUrl
+    ? sanitizeFacebookMarketplaceUrl(targetUrl, DEFAULT_MARKETPLACE_INBOX_URL)
+    : undefined;
+  const urlToOpen = safeTargetUrl ?? DEFAULT_MARKETPLACE_INBOX_URL;
   const allTabs = await findAllMarketplaceTabs();
-  const exactMatch = targetUrl
-    ? allTabs.find((t) => t.url === targetUrl || (targetUrl.includes('/messages/t/') && t.url?.includes(targetUrl.split('/messages/t/')[1]?.split(/[/?#]/)[0] ?? '__none__')))
+  const exactMatch = safeTargetUrl
+    ? allTabs.find((t) => t.url === safeTargetUrl || (safeTargetUrl.includes('/messages/t/') && t.url?.includes(safeTargetUrl.split('/messages/t/')[1]?.split(/[/?#]/)[0] ?? '__none__')))
     : undefined;
   const existing = exactMatch ?? (await findMarketplaceTab());
 
@@ -185,8 +189,8 @@ export async function openOrFocusMarketplaceTab(targetUrl?: string): Promise<chr
       active: true,
       autoDiscardable: false,
     };
-    if (targetUrl && existing.url !== targetUrl) {
-      updateProps.url = targetUrl;
+    if (safeTargetUrl && existing.url !== safeTargetUrl) {
+      updateProps.url = safeTargetUrl;
     }
     const updatedTab = await chrome.tabs.update(existing.id, updateProps);
     if (existing.windowId !== undefined) {

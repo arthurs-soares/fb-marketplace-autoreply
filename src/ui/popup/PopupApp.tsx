@@ -1,11 +1,22 @@
 import { ArrowUpRight, PanelRight, Settings } from 'lucide-react';
+import { useState } from 'react';
 import { getActiveModelName, isProviderConfigured } from '../../core/ai/provider';
 import { appendLog } from '../../shared/storage';
 import { Notice, SegmentedControl, StatusDot, Toggle } from '../components/Primitives';
 import { sendRuntimeMessage, useExtensionState } from '../hooks/useExtensionState';
+import { useSidePanelOpener } from '../utils/sidePanel';
 
 export function PopupApp() {
   const { state, loading, mutate } = useExtensionState();
+  const openSidePanel = useSidePanelOpener();
+  const [panelError, setPanelError] = useState<string | null>(null);
+
+  const handleOpenSidePanel = () => {
+    setPanelError(null);
+    void openSidePanel({ closePopup: true }).then((res) => {
+      if (!res.ok) setPanelError(res.error);
+    });
+  };
 
   const pendingReviews = state.reviewQueue.filter((i) => i.status === 'pending').length;
   const aiReady = isProviderConfigured(state.provider);
@@ -75,6 +86,7 @@ export function PopupApp() {
           checked={state.rules.enabled}
           onChange={(v) => void setEnabled(v)}
           accent="emerald"
+          ariaLabel={state.rules.enabled ? 'Pausar automação' : 'Ativar automação'}
         />
       </header>
 
@@ -140,9 +152,9 @@ export function PopupApp() {
         </div>
       </div>
 
-      {state.watchdog.lastError && (
-        <Notice tone="error">
-          <span className="line-clamp-2">{state.watchdog.lastError}</span>
+      {(state.watchdog.lastError || panelError) && (
+        <Notice tone="error" onDismiss={panelError ? () => setPanelError(null) : undefined}>
+          <span className="line-clamp-2">{panelError ?? state.watchdog.lastError}</span>
         </Notice>
       )}
 
@@ -156,7 +168,8 @@ export function PopupApp() {
         </div>
         <button
           type="button"
-          onClick={() => sendRuntimeMessage({ type: 'OPEN_SIDE_PANEL' })}
+          aria-label={`Abrir ${pendingReviews} revisões pendentes no painel lateral`}
+          onClick={handleOpenSidePanel}
           className="px-3.5 py-3 text-left transition hover:bg-white/[0.03]"
         >
           <div className="text-[11px] text-zinc-500">Pendentes</div>
@@ -174,7 +187,7 @@ export function PopupApp() {
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() => sendRuntimeMessage({ type: 'OPEN_SIDE_PANEL' })}
+          onClick={handleOpenSidePanel}
           className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-2 text-xs font-medium text-[#0b0b0d] transition hover:bg-white"
         >
           <PanelRight className="h-3.5 w-3.5" />

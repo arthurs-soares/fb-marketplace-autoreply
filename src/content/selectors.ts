@@ -416,7 +416,7 @@ function isClickableThreadElement(el: HTMLElement): boolean {
 function isExcludedChrome(el: HTMLElement): boolean {
   return Boolean(
     el.closest(
-      '[data-fb-autoreply-style-overlay], [role="banner"], header, [role="tablist"], [role="tab"], [role="menu"], [role="menuitem"], [role="search"], form, nav[aria-label*="Facebook" i]'
+      '[data-fb-autoreply-style-overlay], [data-fb-autoreply-thread-toggles], [data-fb-autoreply-thread-toggle], [role="banner"], header, [role="tablist"], [role="tab"], [role="menu"], [role="menuitem"], [role="search"], form, nav[aria-label*="Facebook" i]'
     )
   );
 }

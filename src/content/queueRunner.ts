@@ -1,5 +1,10 @@
 import { fastStableHash } from '../shared/hash';
-import type { AutomationRules, SelectorOverrides, ThreadSnapshot } from '../shared/types';
+import type {
+  AutomationRules,
+  SelectorOverrides,
+  ThreadSnapshot,
+  ThreadState,
+} from '../shared/types';
 import { findAllVisibleComposers, findUnreadThreadLinks } from './selectors';
 import { extractAllThreadSnapshots, extractThreadSnapshot } from './threadParser';
 
@@ -17,6 +22,7 @@ export interface QueueRunnerCallbacks {
     rules: AutomationRules;
     overrides: SelectorOverrides;
     autoCaptureStyle?: boolean;
+    threadStates?: Record<string, ThreadState>;
   };
   onCandidateReady: (snapshot: ThreadSnapshot, force: boolean) => void;
   onStyleSnapshot?: (snapshot: ThreadSnapshot) => void;
@@ -121,6 +127,14 @@ export class MarketplaceQueueRunner {
     this.started = false;
   }
 
+  public cancelThread(threadId: string): void {
+    const existing = this.pendingByThread.get(threadId);
+    if (existing) {
+      clearTimeout(existing.timer);
+      this.pendingByThread.delete(threadId);
+    }
+  }
+
   public triggerScanNow(immediate = false): void {
     if (this.callbacks.isContextValid && !this.callbacks.isContextValid()) {
       this.stop();
@@ -128,7 +142,7 @@ export class MarketplaceQueueRunner {
     }
 
     try {
-      const { rules, overrides, autoCaptureStyle } = this.callbacks.getConfig();
+      const { rules, overrides, autoCaptureStyle, threadStates } = this.callbacks.getConfig();
       const canCaptureStyle =
         Boolean(autoCaptureStyle) &&
         Boolean(this.callbacks.onStyleSnapshot) &&
@@ -175,7 +189,10 @@ export class MarketplaceQueueRunner {
           extractThreadSnapshot(document, location.href, overrides, rules.maxHistoryMessages);
 
         const buyerReadySnapshots = snapshots.filter(
-          (s) => s.isMarketplace && s.lastMessageRole === 'buyer'
+          (s) =>
+            s.isMarketplace &&
+            s.lastMessageRole === 'buyer' &&
+            !threadStates?.[s.threadId]?.aiDisabled
         );
 
         if (buyerReadySnapshots.length > 0) {
@@ -239,7 +256,8 @@ export class MarketplaceQueueRunner {
           snapshot.isMarketplace &&
           snapshot.lastMessageRole === 'buyer' &&
           snapshot.lastBuyerMessageHash &&
-          !this.emittedHashes.has(snapshot.lastBuyerMessageHash)
+          !this.emittedHashes.has(snapshot.lastBuyerMessageHash) &&
+          !threadStates?.[snapshot.threadId]?.aiDisabled
         ) {
           this.scheduleThreadDebounce(snapshot, rules.debounceSeconds);
           scheduledAny = true;
@@ -308,8 +326,9 @@ export class MarketplaceQueueRunner {
       }
 
       try {
-        const { rules, overrides } = this.callbacks.getConfig();
+        const { rules, overrides, threadStates: freshThreadStates } = this.callbacks.getConfig();
         if (!rules.enabled) return;
+        if (freshThreadStates?.[snapshot.threadId]?.aiDisabled) return;
 
         const freshList = extractAllThreadSnapshots(
           document,

@@ -46,6 +46,18 @@ describe('productEnricher', () => {
     expect(prompt.userPrompt).toContain('ATTACKSHARK-X8PLUS-PRETO');
   });
 
+  it('inclui condição do anúncio no prompt e instrução para não inventar specs quando descrição é curta', () => {
+    const importedShort: ProductItem = {
+      ...sampleProduct,
+      listingCondition: 'Usado - estado de novo',
+      description: 'Condição: Usado - estado de novo',
+      pdfDocuments: [],
+    };
+    const prompt = buildProductStudyPrompt(importedShort, DEFAULT_SELLER_PROFILE);
+    expect(prompt.systemPrompt).toContain('NÃO invente especificações');
+    expect(prompt.userPrompt).toContain('Condição no anúncio: Usado - estado de novo');
+  });
+
   it('parseia JSON estruturado, remove FAQs duplicadas e preserva preço/status ao aplicar', () => {
     const raw = `
 \`\`\`json

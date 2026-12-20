@@ -31,9 +31,31 @@ import type {
   PlaygroundResponseData,
   StudyProductResponseData,
 } from '../shared/messages';
-import { appendLog, loadState, subscribeState, updateState } from '../shared/storage';
+import {
+  appendLog,
+  getOrCreateThreadState,
+  loadState,
+  subscribeState,
+  updateState,
+} from '../shared/storage';
 import type { ChatMessage, CoachChatMessage, SelectorDiagnosticsResult } from '../shared/types';
-import { processThreadCandidate, sendApprovedReviewItem } from './replyPipeline';
+import {
+  getDiscordWebhookOriginPattern,
+  sanitizeFacebookMarketplaceUrl,
+  validateMessageSender,
+} from './messageSecurity';
+import {
+  handleThreadRetryAlarm,
+  processThreadCandidate,
+  sendApprovedReviewItem,
+  THREAD_RETRY_ALARM_PREFIX,
+} from './replyPipeline';
+import {
+  importSelectedSellerListings,
+  isListingSyncRunning,
+  openFacebookListingPicker,
+  stopSellerListingsSync,
+} from './listingSyncPipeline';
 import {
   maybeTriggerAutoStyleStudy,
   observeSnapshotForStyle,
@@ -50,24 +72,74 @@ import {
 } from './watchdog';
 
 const MODEL_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12h
+const SW_BOOT_SESSION_KEY = 'fb_marketplace_sw_boot_id_v1';
+const CURRENT_SW_BOOT_ID = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-function clearStaleStyleScanFlag(): void {
+function clearStaleBackgroundScanFlags(): void {
   updateState((draft) => {
     if (draft.styleLearning.scanStatus.running) {
       draft.styleLearning.scanStatus.running = false;
     }
+    if (draft.listingSync.running && !isListingSyncRunning()) {
+      draft.listingSync.running = false;
+      draft.listingSync.phase = 'cancelled';
+    }
   }).catch(() => undefined);
 }
 
+async function recoverStaleFlagsOnServiceWorkerWake(): Promise<void> {
+  try {
+    if (chrome.storage?.session) {
+      const prev = await chrome.storage.session.get(SW_BOOT_SESSION_KEY);
+      if (prev[SW_BOOT_SESSION_KEY] !== CURRENT_SW_BOOT_ID) {
+        await chrome.storage.session.set({ [SW_BOOT_SESSION_KEY]: CURRENT_SW_BOOT_ID });
+        clearStaleBackgroundScanFlags();
+      }
+    }
+  } catch {
+    // ignora se storage.session indisponível
+  }
+}
+
+async function waitForTabComplete(tabId: number, timeoutMs = 10_000): Promise<void> {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.status === 'complete') return;
+  } catch {
+    return;
+  }
+
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      chrome.tabs.onRemoved.removeListener(onRemoved);
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    const onUpdated = (id: number, info: { status?: string }) => {
+      if (id === tabId && info.status === 'complete') finish();
+    };
+    const onRemoved = (id: number) => {
+      if (id === tabId) finish();
+    };
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.onRemoved.addListener(onRemoved);
+  });
+}
+
 chrome.runtime.onInstalled.addListener(() => {
-  clearStaleStyleScanFlag();
+  clearStaleBackgroundScanFlags();
   ensureWatchdogAlarm()
     .then(() => runWatchdogTick())
     .catch(() => undefined);
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  clearStaleStyleScanFlag();
+  clearStaleBackgroundScanFlags();
   ensureWatchdogAlarm()
     .then(() => runWatchdogTick())
     .catch(() => undefined);
@@ -76,6 +148,10 @@ chrome.runtime.onStartup.addListener(() => {
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === WATCHDOG_ALARM_NAME) {
     runWatchdogTick().catch(() => undefined);
+    return;
+  }
+  if (alarm.name.startsWith(THREAD_RETRY_ALARM_PREFIX)) {
+    handleThreadRetryAlarm(alarm.name).catch(() => undefined);
   }
 });
 
@@ -88,15 +164,31 @@ subscribeState((nextState) => {
   updateExtensionBadge(nextState).catch(() => undefined);
 });
 
-async function openSidePanelOrFallback(): Promise<void> {
+async function openSidePanelOrFallback(preferredWindowId?: number): Promise<void> {
   if (chrome.sidePanel?.open) {
+    if (preferredWindowId !== undefined) {
+      try {
+        await chrome.sidePanel.open({ windowId: preferredWindowId });
+        return;
+      } catch {
+        // segue para consulta de aba ativa / janela fallback
+      }
+    }
     const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (activeTab?.windowId !== undefined) {
+    if (activeTab?.windowId !== undefined && activeTab.windowId !== preferredWindowId) {
       try {
         await chrome.sidePanel.open({ windowId: activeTab.windowId });
         return;
       } catch {
         // Fallback abaixo caso browser bloqueie gesture context
+      }
+    }
+    if (activeTab?.id !== undefined) {
+      try {
+        await chrome.sidePanel.open({ tabId: activeTab.id });
+        return;
+      } catch {
+        // Fallback abaixo
       }
     }
   }
@@ -377,9 +469,10 @@ async function handleMessage(
         };
       });
 
-      // Se a aba acabou de ser criada, aguarda o carregamento inicial do Inbox
+      // Se a aba acabou de ser criada, aguarda o carregamento real via evento tabs.onUpdated
       if (!existingTab) {
-        await new Promise((resolve) => setTimeout(resolve, 2600));
+        await waitForTabComplete(tab.id, 10_000);
+        await new Promise((resolve) => setTimeout(resolve, 600));
       }
 
       const scanMsg: ExtensionMessage = {
@@ -421,6 +514,24 @@ async function handleMessage(
       await updateState((draft) => {
         draft.styleLearning.scanStatus.running = false;
       });
+      return { ok: true, data: { stopped: true } };
+    }
+
+    case 'OPEN_LISTING_PICKER': {
+      const res = await openFacebookListingPicker();
+      return { ok: true, data: res };
+    }
+
+    case 'IMPORT_SELECTED_LISTINGS': {
+      if (isListingSyncRunning()) {
+        return { ok: false, error: 'Já existe uma importação de anúncios em andamento.' };
+      }
+      void importSelectedSellerListings(message.payload).catch(() => undefined);
+      return { ok: true, data: { started: true } };
+    }
+
+    case 'STOP_LISTINGS_SYNC': {
+      await stopSellerListingsSync();
       return { ok: true, data: { stopped: true } };
     }
 
@@ -473,6 +584,8 @@ async function handleMessage(
         threadAutoReplyCount: 0,
         splitMessagesMode: state.styleLearning.splitMessagesMode,
         allowWhatsappInChat: state.sellerProfile.allowWhatsappInChat,
+        messages,
+        buyerName: 'Comprador (Teste)',
       });
 
       const data: PlaygroundResponseData = {
@@ -520,7 +633,7 @@ async function handleMessage(
     }
 
     case 'OPEN_SIDE_PANEL': {
-      await openSidePanelOrFallback();
+      await openSidePanelOrFallback(message.payload?.windowId);
       return { ok: true, data: { opened: true } };
     }
 
@@ -630,12 +743,54 @@ async function handleMessage(
         const ts = draft.threadStates[message.payload.threadId];
         if (ts) {
           ts.humanPausedUntil = undefined;
+          ts.aiDisabled = false;
           ts.lastExtensionSentHash = undefined;
           ts.lastExtensionSentText = undefined;
           ts.autoReplyCount = 0;
+          ts.lastUpdatedAt = Date.now();
         }
       });
       return { ok: true, data: { reset: true } };
+    }
+
+    case 'SET_THREAD_AI_ENABLED': {
+      const trimmedId = message.payload.threadId?.trim();
+      if (!trimmedId) {
+        return { ok: false, error: 'Identificador de conversa inválido.' };
+      }
+      const nextEnabled = Boolean(message.payload.enabled);
+      await updateState((draft) => {
+        const ts = getOrCreateThreadState(draft, trimmedId);
+        ts.aiDisabled = !nextEnabled;
+        if (nextEnabled) {
+          ts.humanPausedUntil = undefined;
+          ts.autoReplyCount = 0;
+        }
+        if (message.payload.buyerName?.trim()) {
+          ts.buyerName = message.payload.buyerName.trim().slice(0, 120);
+        }
+        if (message.payload.listingTitle?.trim()) {
+          ts.listingTitle = message.payload.listingTitle.trim().slice(0, 180);
+        }
+        if (message.payload.threadUrl?.trim()) {
+          ts.threadUrl = sanitizeFacebookMarketplaceUrl(
+            message.payload.threadUrl,
+            ts.threadUrl ?? 'https://www.facebook.com/marketplace/inbox'
+          );
+        }
+        ts.lastUpdatedAt = Date.now();
+        appendLog(draft, {
+          level: 'info',
+          type: 'system',
+          threadId: trimmedId,
+          buyerName: ts.buyerName,
+          listingTitle: ts.listingTitle,
+          summary: nextEnabled
+            ? 'Respostas de IA LIGADAS para esta conversa.'
+            : 'Respostas de IA DESLIGADAS para esta conversa.',
+        });
+      });
+      return { ok: true, data: { threadId: trimmedId, aiDisabled: !nextEnabled } };
     }
 
     case 'SEND_COACH_CHAT_MESSAGE': {
@@ -771,6 +926,20 @@ async function handleMessage(
         message.payload?.mentionUserId ?? state.discordWebhook.mentionUserId
       ).trim();
 
+      const originPattern = getDiscordWebhookOriginPattern(webhookUrl);
+      if (originPattern && chrome.permissions?.contains) {
+        const hasPerm = await chrome.permissions
+          .contains({ origins: [originPattern] })
+          .catch(() => true);
+        if (!hasPerm) {
+          return {
+            ok: false,
+            error:
+              'Permissão de acesso ao domínio do Discord não concedida. Clique novamente em "Testar Webhook" para autorizar no navegador.',
+          };
+        }
+      }
+
       try {
         const payload = buildDiscordTestPayload(mentionUserId);
         await sendDiscordWebhook(webhookUrl, payload);
@@ -803,6 +972,15 @@ async function handleMessage(
 
 chrome.runtime.onMessage.addListener(
   (message: ExtensionMessage, sender, sendResponse: (response: MessageResponse) => void) => {
+    const validation = validateMessageSender(message, sender, chrome.runtime?.id);
+    if (!validation.allowed) {
+      sendResponse({
+        ok: false,
+        error: validation.reason ?? 'Remetente não autorizado.',
+      });
+      return false;
+    }
+
     handleMessage(message, sender)
       .then((res) => sendResponse(res))
       .catch((err) => {
@@ -815,6 +993,7 @@ chrome.runtime.onMessage.addListener(
   }
 );
 
-// Garante que o alarme e o badge estejam corretos ao acordar o Service Worker
+// Garante que o alarme, o badge e flags de estado estejam consistentes ao acordar o Service Worker
+void recoverStaleFlagsOnServiceWorkerWake();
 ensureWatchdogAlarm().catch(() => undefined);
 updateExtensionBadge().catch(() => undefined);

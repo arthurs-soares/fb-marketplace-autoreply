@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateDecisionGuard, extractOfferedPrices } from '../core/decisionGuard';
+import {
+  evaluateDecisionGuard,
+  evaluatePreAiGuard,
+  extractOfferedPrices,
+  stripLeadingGreetingFromText,
+} from '../core/decisionGuard';
 import { DEFAULT_AUTOMATION_RULES } from '../shared/defaults';
 import type { AIReplyDecision, AutomationRules, ProductItem } from '../shared/types';
 
@@ -282,5 +287,205 @@ describe('decisionGuard', () => {
     });
     expect(phishing.finalAction).toBe('escalate');
     expect(phishing.guardCode).toBe('EXTERNAL_LINK_OR_RISK');
+  });
+
+  it('remove saudações repetidas em conversas em andamento e preserva texto natural', () => {
+    const ongoingMessages = [
+      { role: 'buyer' as const, text: 'Oi, ainda disponível?' },
+      { role: 'seller' as const, text: 'Boa noite! Sim, está disponível.' },
+      { role: 'buyer' as const, text: 'Qual bairro?' },
+    ];
+
+    const single = evaluateDecisionGuard({
+      decision: {
+        ...baseReply,
+        replyText: 'Boa noite! Fico na Vila Mariana.',
+        replyMessages: ['Boa noite! Fico na Vila Mariana.'],
+      },
+      rules: autoRules,
+      matchedProduct: sampleProduct,
+      lastBuyerMessage: 'Qual bairro?',
+      lastBuyerHasOnlyMedia: false,
+      threadAutoReplyCount: 1,
+      messages: ongoingMessages,
+      buyerName: 'João Silva',
+    });
+    expect(single.finalAction).toBe('reply');
+    expect(single.replyText).toBe('Fico na Vila Mariana.');
+    expect(single.replyMessages).toEqual(['Fico na Vila Mariana.']);
+
+    // Multi-bolha onde a 1ª bolha é só saudação (+ nome/tudo bem)
+    const multiDrop = evaluateDecisionGuard({
+      decision: {
+        ...baseReply,
+        replyText: 'Boa noite, João! Tudo bem?\nFico na Vila Mariana.',
+        replyMessages: ['Boa noite, João! Tudo bem?', 'Olá, fico na Vila Mariana.'],
+      },
+      rules: autoRules,
+      matchedProduct: sampleProduct,
+      lastBuyerMessage: 'Qual bairro?',
+      lastBuyerHasOnlyMedia: false,
+      threadAutoReplyCount: 1,
+      messages: ongoingMessages,
+      buyerName: 'João Silva',
+    });
+    expect(multiDrop.replyMessages).toEqual(['Fico na Vila Mariana.']);
+    expect(multiDrop.replyText).toBe('Fico na Vila Mariana.');
+
+    // Em modo rascunho também remove a saudação repetida
+    const draftMode = evaluateDecisionGuard({
+      decision: {
+        ...baseReply,
+        replyText: 'Olá, boa noite! Aceito Pix sim.',
+        replyMessages: ['Olá, boa noite! Aceito Pix sim.'],
+      },
+      rules: { ...autoRules, mode: 'draft_only' },
+      matchedProduct: sampleProduct,
+      lastBuyerMessage: 'Aceita Pix?',
+      lastBuyerHasOnlyMedia: false,
+      threadAutoReplyCount: 0,
+      messages: ongoingMessages,
+    });
+    expect(draftMode.guardCode).toBe('DRAFT_MODE');
+    expect(draftMode.replyText).toBe('Aceito Pix sim.');
+
+    // Também atua se threadAutoReplyCount > 0 mesmo sem seller em messages
+    const truncatedHistory = evaluateDecisionGuard({
+      decision: {
+        ...baseReply,
+        replyText: 'boa tarde, aceito pix sim',
+        replyMessages: ['boa tarde, aceito pix sim'],
+      },
+      rules: autoRules,
+      matchedProduct: sampleProduct,
+      lastBuyerMessage: 'Aceita Pix?',
+      lastBuyerHasOnlyMedia: false,
+      threadAutoReplyCount: 2,
+      messages: [{ role: 'buyer', text: 'Aceita Pix?' }],
+    });
+    expect(truncatedHistory.replyText).toBe('aceito pix sim');
+
+    // Se a resposta for APENAS uma saudação, não zera o texto
+    const greetingOnly = evaluateDecisionGuard({
+      decision: {
+        ...baseReply,
+        replyText: 'Boa noite!',
+        replyMessages: ['Boa noite!'],
+      },
+      rules: autoRules,
+      matchedProduct: sampleProduct,
+      lastBuyerMessage: 'Valeu!',
+      lastBuyerHasOnlyMedia: false,
+      threadAutoReplyCount: 1,
+      messages: ongoingMessages,
+    });
+    expect(greetingOnly.replyText).toBe('Boa noite!');
+
+    // Casos que NÃO devem ser corrompidos
+    expect(stripLeadingGreetingFromText('Oito reais de frete.')).toBe('Oito reais de frete.');
+    expect(stripLeadingGreetingFromText('Fala comigo no chat.')).toBe('Fala comigo no chat.');
+    expect(stripLeadingGreetingFromText('Tudo bem, pode ser amanhã.')).toBe(
+      'Tudo bem, pode ser amanhã.'
+    );
+    expect(stripLeadingGreetingFromText('Bom dia pra retirar é amanhã.')).toBe(
+      'Bom dia pra retirar é amanhã.'
+    );
+    expect(stripLeadingGreetingFromText('Combinado, te espero lá. Boa noite!')).toBe(
+      'Combinado, te espero lá. Boa noite!'
+    );
+    expect(stripLeadingGreetingFromText('Beleza, combinado!')).toBe('Beleza, combinado!');
+  });
+
+  it('mantém saudação na 1ª resposta, mas corrige período incompatível com Brasília', () => {
+    const nightUtc = Date.parse('2026-12-19T21:10:00-03:00');
+    const kept = evaluateDecisionGuard({
+      decision: {
+        ...baseReply,
+        replyText: 'Boa noite! Sim, está disponível.',
+        replyMessages: ['Boa noite! Sim, está disponível.'],
+      },
+      rules: autoRules,
+      matchedProduct: sampleProduct,
+      lastBuyerMessage: 'Oi, ainda disponível?',
+      lastBuyerHasOnlyMedia: false,
+      threadAutoReplyCount: 0,
+      messages: [{ role: 'buyer', text: 'Oi, ainda disponível?' }],
+      now: nightUtc,
+    });
+    expect(kept.replyText).toBe('Boa noite! Sim, está disponível.');
+
+    const fixed = evaluateDecisionGuard({
+      decision: {
+        ...baseReply,
+        replyText: 'Olá! Bom dia! Sim, está disponível.',
+        replyMessages: ['Olá! Bom dia! Sim, está disponível.'],
+      },
+      rules: autoRules,
+      matchedProduct: sampleProduct,
+      lastBuyerMessage: 'Oi, ainda disponível?',
+      lastBuyerHasOnlyMedia: false,
+      threadAutoReplyCount: 0,
+      messages: [{ role: 'buyer', text: 'Oi, ainda disponível?' }],
+      now: nightUtc,
+    });
+    expect(fixed.replyText).toBe('Olá! Boa noite! Sim, está disponível.');
+  });
+
+  it('evaluatePreAiGuard intercepta casos determinísticos sem gastar tokens de IA', () => {
+    expect(
+      evaluatePreAiGuard({
+        rules: autoRules,
+        lastBuyerMessage: 'Oi, ainda está disponível?',
+        lastBuyerHasOnlyMedia: false,
+        threadAutoReplyCount: 0,
+      })
+    ).toBeNull();
+
+    expect(
+      evaluatePreAiGuard({
+        rules: autoRules,
+        lastBuyerMessage: '[áudio]',
+        lastBuyerHasOnlyMedia: true,
+        threadAutoReplyCount: 0,
+      })?.guardCode
+    ).toBe('MEDIA_ONLY');
+
+    expect(
+      evaluatePreAiGuard({
+        rules: autoRules,
+        lastBuyerMessage: 'Clica aqui https://golpe.example.com',
+        lastBuyerHasOnlyMedia: false,
+        threadAutoReplyCount: 0,
+      })?.guardCode
+    ).toBe('EXTERNAL_LINK_OR_RISK');
+
+    expect(
+      evaluatePreAiGuard({
+        rules: autoRules,
+        lastBuyerMessage: 'Me passa seu whatsapp',
+        lastBuyerHasOnlyMedia: false,
+        threadAutoReplyCount: 0,
+        allowWhatsappInChat: false,
+      })?.guardCode
+    ).toBe('EXTERNAL_LINK_OR_RISK');
+
+    expect(
+      evaluatePreAiGuard({
+        rules: autoRules,
+        lastBuyerMessage: 'Me passa seu whatsapp',
+        lastBuyerHasOnlyMedia: false,
+        threadAutoReplyCount: 0,
+        allowWhatsappInChat: true,
+      })
+    ).toBeNull();
+
+    expect(
+      evaluatePreAiGuard({
+        rules: autoRules,
+        lastBuyerMessage: 'Qual o bairro?',
+        lastBuyerHasOnlyMedia: false,
+        threadAutoReplyCount: 4,
+      })?.guardCode
+    ).toBe('MAX_TURNS_REACHED');
   });
 });

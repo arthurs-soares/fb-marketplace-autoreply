@@ -33,6 +33,29 @@ describe('jsonParser', () => {
     expect(truncated.confidence).toBe(0.93);
     expect(truncated.intent).toBe('availability');
     expect(truncated.replyText).toBe('Boa noite! Sim, ainda está disponível.');
+
+    const truncatedMessages = parseDecisionJson(
+      '{"action":"reply","confidence":0.92,"intent":"availability","replyMessages":["opa, tá disponível sim!","fico na vila mariana'
+    );
+    expect(truncatedMessages.action).toBe('reply');
+    expect(truncatedMessages.replyMessages).toEqual([
+      'opa, tá disponível sim!',
+      'fico na vila mariana',
+    ]);
+    expect(truncatedMessages.replyText).toBe('opa, tá disponível sim!\nfico na vila mariana');
+
+    const messagesOnly = parseDecisionJson(
+      JSON.stringify({
+        action: 'reply',
+        confidence: 0.96,
+        intent: 'availability',
+        replyMessages: ['Sim, ainda disponível!'],
+        reason: 'Pergunta de disponibilidade.',
+        missingInfo: [],
+      })
+    );
+    expect(messagesOnly.replyMessages).toEqual(['Sim, ainda disponível!']);
+    expect(messagesOnly.replyText).toBe('Sim, ainda disponível!');
   });
 
   it('interpreta replyMessages em múltiplas bolhas e limita a no máximo 3 preservando texto', () => {
@@ -178,8 +201,122 @@ describe('promptBuilder', () => {
       now: afternoonUtc,
     });
 
-    expect(promptAfternoon.systemPrompt).toContain('15:30');
-    expect(promptAfternoon.systemPrompt).toContain('Saudação correta para este momento: "Boa tarde"');
-    expect(promptAfternoon.userPrompt).toContain('Horário atual em Brasília (BRT): 15:30 (Boa tarde)');
+    // Horário e regra de saudação ficam no userPrompt para manter o systemPrompt 100% cacheável
+    expect(promptAfternoon.systemPrompt).not.toContain('15:30');
+    expect(promptAfternoon.userPrompt).toContain('15:30');
+    expect(promptAfternoon.userPrompt).toContain('REGRA DE SAUDAÇÃO (1ª resposta)');
+    expect(promptAfternoon.userPrompt).toContain('use "Boa tarde"');
+    expect(promptAfternoon.userPrompt).not.toContain('(Boa tarde)');
+
+    // Estabilidade de prefix cache: outro minuto produz systemPrompt idêntico byte-a-byte
+    const promptNextMinute = buildMarketplacePrompt({
+      sellerProfile: DEFAULT_SELLER_PROFILE,
+      matchedProduct: null,
+      listingTitle: 'Mouse Gamer',
+      buyerName: 'Lucas',
+      messages: [{ role: 'buyer', text: 'Oi, ainda disponível?' }],
+      now: afternoonUtc + 60_000,
+    });
+    expect(promptNextMinute.systemPrompt).toBe(promptAfternoon.systemPrompt);
+  });
+
+  it('filtra saudações incompatíveis na 1ª resposta, omite em andamento e preserva cache do systemPrompt', () => {
+    const nightUtc = Date.parse('2026-12-19T21:10:00-03:00');
+    const styleWithTimeGreetings = {
+      summary: 'Vendedor educado e direto.',
+      greetings: ['Bom dia', 'Boa tarde', 'Boa noite', 'Opa'],
+      closings: [],
+      vocabularyAndSlang: [],
+      avoidPhrases: [],
+      writingMechanics: {
+        avgLength: 'short' as const,
+        capitalization: 'standard' as const,
+        punctuationStyle: '',
+        emojiUsage: 'none' as const,
+        favoriteEmojis: [],
+        usesShortBursts: false,
+      },
+      situationalPatterns: {
+        availability: '',
+        negotiation: '',
+        pickupAndLocation: '',
+        delivery: '',
+        scheduling: '',
+      },
+      styleGuidelines: [],
+      fewShotExamples: [],
+      customNotes: '',
+      analyzedSampleCount: 10,
+    };
+
+    const firstTurn = buildMarketplacePrompt({
+      sellerProfile: DEFAULT_SELLER_PROFILE,
+      styleProfile: styleWithTimeGreetings,
+      matchedProduct: null,
+      listingTitle: 'Monitor 24"',
+      buyerName: 'Lucas',
+      messages: [{ role: 'buyer', text: 'Oi, ainda disponível?' }],
+      now: nightUtc,
+    });
+    expect(firstTurn.userPrompt).toContain('Saudações típicas (opcional, só na 1ª resposta): Boa noite | Opa');
+    expect(firstTurn.userPrompt).not.toContain('Bom dia | Boa tarde');
+
+    const followUp = buildMarketplacePrompt({
+      sellerProfile: DEFAULT_SELLER_PROFILE,
+      styleProfile: styleWithTimeGreetings,
+      matchedProduct: null,
+      listingTitle: 'Monitor 24"',
+      buyerName: 'Lucas',
+      messages: [
+        { role: 'buyer', text: 'Oi, ainda disponível?' },
+        { role: 'seller', text: 'Boa noite! Sim, disponível.' },
+        { role: 'buyer', text: 'Aceita Pix?' },
+      ],
+      now: nightUtc,
+    });
+    expect(followUp.userPrompt).toContain('REGRA DE SAUDAÇÃO (conversa em andamento)');
+    expect(followUp.userPrompt).not.toContain('Saudações típicas');
+    expect(followUp.userPrompt).toContain('21:10');
+    expect(followUp.userPrompt).not.toContain('(Boa noite)');
+    // Mesmo anúncio e perfil -> systemPrompt idêntico entre 1ª resposta e follow-up (prompt cache hit)
+    expect(followUp.systemPrompt).toBe(firstTurn.systemPrompt);
+
+    const followUpByFlag = buildMarketplacePrompt({
+      sellerProfile: DEFAULT_SELLER_PROFILE,
+      styleProfile: styleWithTimeGreetings,
+      matchedProduct: null,
+      listingTitle: 'Monitor 24"',
+      buyerName: 'Lucas',
+      messages: [{ role: 'buyer', text: 'E o bairro?' }],
+      hasSellerReplied: true,
+      now: nightUtc,
+    });
+    expect(followUpByFlag.userPrompt).toContain('REGRA DE SAUDAÇÃO (conversa em andamento)');
+    expect(followUpByFlag.userPrompt).not.toContain('Saudações típicas');
+  });
+
+  it('limita histórico no prompt às últimas 10 mensagens mantendo detecção de resposta anterior do vendedor', () => {
+    const longHistory = [
+      { role: 'buyer' as const, text: 'Msg 1 antiga' },
+      { role: 'seller' as const, text: 'Boa tarde! Sim, disponível.' },
+      ...Array.from({ length: 12 }, (_, idx) => ({
+        role: 'buyer' as const,
+        text: `Pergunta ${idx + 3}`,
+      })),
+    ];
+
+    const prompt = buildMarketplacePrompt({
+      sellerProfile: DEFAULT_SELLER_PROFILE,
+      matchedProduct: null,
+      listingTitle: 'Teclado Mecânico',
+      buyerName: 'Rafael',
+      messages: longHistory,
+    });
+
+    expect(prompt.userPrompt).not.toContain('Msg 1 antiga');
+    expect(prompt.userPrompt).toContain('4 msgs anteriores omitidas');
+    expect(prompt.userPrompt).toContain('Pergunta 14');
+    // Mesmo com a resposta do vendedor fora da janela de 10 msgs, sabe que a conversa já está em andamento
+    expect(prompt.userPrompt).toContain('REGRA DE SAUDAÇÃO (conversa em andamento)');
   });
 });

@@ -145,5 +145,17 @@ describe('kitAnuncioParser & prompt PDF context', () => {
     expect(promptExtra.systemPrompt).toContain('=== DOCUMENTOS PDF ANEXADOS AO PRODUTO ===');
     expect(promptExtra.systemPrompt).toContain('manual-dpi.pdf');
     expect(promptExtra.systemPrompt).toContain('segure botão central por 3 segundos');
+
+    // Após o produto ser consolidado pelo Estudo IA, não reenvia PDFs antigos já absorvidos
+    prod.lastStudiedAt = Date.now() + 1000;
+    const promptStudied = buildMarketplacePrompt({
+      sellerProfile: DEFAULT_SELLER_PROFILE,
+      matchedProduct: prod,
+      listingTitle: prod.title,
+      buyerName: 'Lucas',
+      messages: [{ role: 'buyer', text: 'Ainda disponível?' }],
+    });
+    expect(promptStudied.systemPrompt).not.toContain('=== DOCUMENTOS PDF ANEXADOS AO PRODUTO ===');
+    expect(promptStudied.systemPrompt).not.toContain('manual-dpi.pdf');
   });
 });

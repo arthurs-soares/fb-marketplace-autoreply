@@ -10,8 +10,9 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { AICoachChat } from '../components/AICoachChat';
-import { StatusDot, Toggle } from '../components/Primitives';
-import { sendRuntimeMessage, useExtensionState } from '../hooks/useExtensionState';
+import { SegmentedControl, StatusDot, Toggle } from '../components/Primitives';
+import { useExtensionState } from '../hooks/useExtensionState';
+import { useSidePanelOpener } from '../utils/sidePanel';
 import { AutomationSection } from './sections/AutomationSection';
 import { DiagnosticsSection } from './sections/DiagnosticsSection';
 import { ProductsSection } from './sections/ProductsSection';
@@ -40,6 +41,7 @@ const NAV_ITEMS: Array<{ id: OptionsTab; label: string; icon: typeof Sparkles }>
 
 export function OptionsApp() {
   const { state, loading, mutate } = useExtensionState();
+  const openSidePanel = useSidePanelOpener();
   const [activeTab, setActiveTab] = useState<OptionsTab>('provider');
 
   if (loading) {
@@ -68,7 +70,7 @@ export function OptionsApp() {
             </div>
           </div>
 
-          <nav className="flex flex-row gap-1 overflow-x-auto md:flex-col">
+          <nav aria-label="Seções de configuração" className="flex flex-row gap-1 overflow-x-auto md:flex-col">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -76,6 +78,7 @@ export function OptionsApp() {
                 <button
                   key={item.id}
                   type="button"
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => setActiveTab(item.id)}
                   className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
                     isActive
@@ -113,12 +116,31 @@ export function OptionsApp() {
                   })
                 }
                 size="sm"
+                ariaLabel={state.rules.enabled ? 'Pausar automação' : 'Ativar automação'}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="block text-[11px] text-zinc-500">Tema</span>
+              <SegmentedControl
+                size="sm"
+                value={state.uiTheme ?? 'dark'}
+                onChange={(uiTheme) =>
+                  void mutate((draft) => {
+                    draft.uiTheme = uiTheme;
+                  })
+                }
+                options={[
+                  { value: 'system', label: 'Auto' },
+                  { value: 'dark', label: 'Escuro' },
+                  { value: 'light', label: 'Claro' },
+                ]}
               />
             </div>
 
             <button
               type="button"
-              onClick={() => sendRuntimeMessage({ type: 'OPEN_SIDE_PANEL' })}
+              onClick={() => void openSidePanel()}
               className="inline-flex w-full items-center gap-2 rounded-lg px-0 py-1 text-xs text-zinc-400 transition hover:text-zinc-100"
             >
               <PanelRight className="h-3.5 w-3.5" />

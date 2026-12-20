@@ -161,4 +161,31 @@ describe('rateLimiter', () => {
     expect(manualRes.eligible).toBe(false);
     expect(manualRes.skipReason).toMatch(/assumiu manualmente/i);
   });
+
+  it('bloqueia conversa quando IA é desligada manualmente (aiDisabled) mesmo com última msg da IA', () => {
+    const state = createDefaultState();
+    state.rules.enabled = true;
+    state.rules.mode = 'auto_with_triage';
+
+    const now = 3_000_000;
+    const snap = makeSnapshot({ threadId: 't_disabled' });
+
+    state.threadStates['t_disabled'] = {
+      threadId: 't_disabled',
+      autoReplyCount: 1,
+      aiDisabled: true,
+      humanPausedUntil: now + 3600_000,
+      lastExtensionSentText: 'ok',
+      lastUpdatedAt: now - 10_000,
+    };
+
+    const res = checkThreadEligibility(state, snap, now);
+    expect(res.eligible).toBe(false);
+    expect(res.clearFalsePause).toBeUndefined();
+    expect(res.skipReason).toMatch(/desligada manualmente/i);
+
+    state.threadStates['t_disabled'].aiDisabled = false;
+    state.threadStates['t_disabled'].humanPausedUntil = undefined;
+    expect(checkThreadEligibility(state, snap, now).eligible).toBe(true);
+  });
 });

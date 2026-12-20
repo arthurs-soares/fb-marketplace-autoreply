@@ -6,7 +6,7 @@ import type {
   SelectorDiagnosticsResult,
   SelectorOverrides,
 } from '../../../shared/types';
-import { Field, Notice, StatusDot } from '../../components/Primitives';
+import { Field, Notice, StatusDot, Toggle } from '../../components/Primitives';
 import { sendRuntimeMessage } from '../../hooks/useExtensionState';
 
 interface DiagnosticsSectionProps {
@@ -59,8 +59,9 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
   const [diag, setDiag] = useState<SelectorDiagnosticsResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const now = Date.now();
   const pausedThreads = Object.values(state.threadStates).filter(
-    (t) => t.humanPausedUntil && t.humanPausedUntil > Date.now()
+    (t) => t.aiDisabled || (t.humanPausedUntil && t.humanPausedUntil > now)
   );
 
   const overridesCount = Object.keys(state.selectorOverrides).length;
@@ -215,36 +216,63 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
         )}
       </div>
 
-      {/* Paused threads */}
+      {/* Paused or AI-disabled threads */}
       {pausedThreads.length > 0 && (
         <div className="space-y-3 rounded-xl border border-white/[0.08] bg-[#121215] p-5">
-          <h3 className="text-[13px] font-medium text-zinc-100">Conversas pausadas</h3>
+          <div className="space-y-0.5">
+            <h3 className="text-[13px] font-medium text-zinc-100">
+              Conversas com IA desligada ou pausada
+            </h3>
+            <p className="text-[11px] text-zinc-500">
+              Você também pode ligar ou desligar direto no botão flutuante de cada conversa no Facebook.
+            </p>
+          </div>
           <div className="divide-y divide-white/[0.06]">
-            {pausedThreads.map((ts) => (
-              <div
-                key={ts.threadId}
-                className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-xs"
-              >
-                <div className="min-w-0">
-                  <div className="truncate font-mono text-zinc-200">{ts.threadId}</div>
-                  <div className="text-[11px] text-zinc-500 tabular-nums">
-                    Até {new Date(ts.humanPausedUntil!).toLocaleString('pt-BR')}
+            {pausedThreads.map((ts) => {
+              const displayName = ts.buyerName
+                ? ts.listingTitle
+                  ? `${ts.buyerName} · ${ts.listingTitle}`
+                  : ts.buyerName
+                : ts.threadId;
+              const isManualOff = Boolean(ts.aiDisabled);
+              return (
+                <div
+                  key={ts.threadId}
+                  className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-zinc-200">{displayName}</div>
+                    <div className="text-[11px] text-zinc-500 tabular-nums">
+                      {isManualOff
+                        ? 'IA desligada manualmente'
+                        : `Pausada automaticamente até ${new Date(ts.humanPausedUntil!).toLocaleString('pt-BR')}`}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Toggle
+                      size="sm"
+                      accent="emerald"
+                      checked={false}
+                      onChange={(next) => {
+                        if (next) {
+                          void sendRuntimeMessage({
+                            type: 'SET_THREAD_AI_ENABLED',
+                            payload: {
+                              threadId: ts.threadId,
+                              enabled: true,
+                              buyerName: ts.buyerName,
+                              listingTitle: ts.listingTitle,
+                              threadUrl: ts.threadUrl,
+                            },
+                          });
+                        }
+                      }}
+                      ariaLabel={`Ligar respostas de IA para ${displayName}`}
+                    />
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    sendRuntimeMessage({
-                      type: 'RESET_THREAD_PAUSE',
-                      payload: { threadId: ts.threadId },
-                    })
-                  }
-                  className="shrink-0 rounded-lg border border-white/[0.1] px-2.5 py-1 text-[11px] text-zinc-300 transition hover:border-white/[0.2] hover:text-zinc-100"
-                >
-                  Reativar
-                </button>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

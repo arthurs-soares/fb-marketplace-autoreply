@@ -28,7 +28,6 @@ const OPENROUTER_JSON_SCHEMA = {
           'other',
         ],
       },
-      replyText: { type: ['string', 'null'] },
       replyMessages: {
         type: 'array',
         items: { type: 'string' },
@@ -39,7 +38,7 @@ const OPENROUTER_JSON_SCHEMA = {
         items: { type: 'string' },
       },
     },
-    required: ['action', 'confidence', 'intent', 'replyText', 'replyMessages', 'reason', 'missingInfo'],
+    required: ['action', 'confidence', 'intent', 'replyMessages', 'reason', 'missingInfo'],
   },
 };
 
@@ -248,7 +247,7 @@ export async function callOpenRouterJson(
     throw new Error('Nenhum modelo selecionado no OpenRouter.');
   }
 
-  const maxTokens = options.maxTokens ?? 750;
+  const maxTokens = options.maxTokens ?? 600;
   const temperature = options.temperature ?? 0.2;
 
   let res = await postOpenRouterChat(

@@ -1,6 +1,8 @@
+import { isValidDiscordWebhookUrl } from '../core/notifications/discordWebhook';
 import {
   createDefaultState,
   DEFAULT_COACH_CHAT_STATE,
+  DEFAULT_LISTING_SYNC_STATUS,
   DEFAULT_STYLE_LEARNING_STATE,
   DEFAULT_STYLE_SCAN_STATUS,
   getTodayKey,
@@ -11,13 +13,17 @@ import type {
   CoachChatMessage,
   CoachChatState,
   ExtensionStorageState,
+  ListingSyncStatus,
+  ProductItem,
   ReviewQueueItem,
   SellerStyleProfile,
   StyleLearningState,
   ThreadState,
+  UiTheme,
 } from './types';
 
 const STORAGE_KEY = 'fb_marketplace_autoreply_state_v1';
+const STORAGE_LOCK_NAME = 'fb_marketplace_autoreply_storage_lock_v1';
 const MAX_LOGS = 500;
 const MAX_PROCESSED_HASHES = 1000;
 const MAX_EXTENSION_SENT_HASHES = 1000;
@@ -102,6 +108,55 @@ function mergeCoachChat(raw: Partial<CoachChatState> | undefined): CoachChatStat
   return { messages };
 }
 
+function mergeListingSync(raw: Partial<ListingSyncStatus> | undefined): ListingSyncStatus {
+  const defaults = structuredClone(DEFAULT_LISTING_SYNC_STATUS);
+  if (!raw || typeof raw !== 'object') return defaults;
+  return {
+    ...defaults,
+    ...raw,
+  };
+}
+
+function normalizeUiTheme(raw: unknown): UiTheme {
+  if (raw === 'system' || raw === 'dark' || raw === 'light') return raw;
+  return 'dark';
+}
+
+function sanitizeListingUrlOrId(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/^\d{6,30}$/.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' && parsed.hostname === 'www.facebook.com') {
+      return parsed.toString();
+    }
+  } catch {
+    // URL inválida descartada
+  }
+  return '';
+}
+
+function sanitizeImportedProducts(rawProducts: unknown[]): ProductItem[] {
+  return rawProducts
+    .filter((p): p is ProductItem => Boolean(p && typeof p === 'object' && typeof (p as ProductItem).title === 'string'))
+    .map((p) => ({
+      ...p,
+      id: typeof p.id === 'string' && p.id.trim() ? p.id : crypto.randomUUID(),
+      title: p.title.trim().slice(0, 220),
+      listingUrlOrId: sanitizeListingUrlOrId(p.listingUrlOrId),
+      matchKeywords: Array.isArray(p.matchKeywords)
+        ? p.matchKeywords.filter((k): k is string => typeof k === 'string').slice(0, 30)
+        : [],
+      faqs: Array.isArray(p.faqs)
+        ? p.faqs.filter(
+            (f) => f && typeof f === 'object' && typeof f.question === 'string' && typeof f.answer === 'string'
+          )
+        : [],
+    }));
+}
+
 function mergeWithDefaults(raw: Partial<ExtensionStorageState> | undefined): ExtensionStorageState {
   const defaults = createDefaultState();
   if (!raw || typeof raw !== 'object') return defaults;
@@ -118,6 +173,7 @@ function mergeWithDefaults(raw: Partial<ExtensionStorageState> | undefined): Ext
 
   return {
     schemaVersion: SCHEMA_VERSION,
+    uiTheme: normalizeUiTheme(raw.uiTheme),
     provider: {
       ...defaults.provider,
       ...(raw.provider ?? {}),
@@ -140,6 +196,7 @@ function mergeWithDefaults(raw: Partial<ExtensionStorageState> | undefined): Ext
     },
     styleLearning: mergeStyleLearning(raw.styleLearning),
     coachChat: mergeCoachChat(raw.coachChat),
+    listingSync: mergeListingSync(raw.listingSync),
     products: Array.isArray(raw.products) ? raw.products : [],
     rules: {
       ...defaults.rules,
@@ -176,18 +233,30 @@ export async function saveState(state: ExtensionStorageState): Promise<void> {
   await chrome.storage.local.set({ [STORAGE_KEY]: trimmed });
 }
 
+async function runWithStorageLock<T>(task: () => Promise<T>): Promise<T> {
+  const locksApi = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (locksApi && typeof locksApi.request === 'function') {
+    return locksApi.request(STORAGE_LOCK_NAME, { mode: 'exclusive' }, () => task());
+  }
+  let result!: T;
+  const op = writeChain.then(async () => {
+    result = await task();
+  });
+  writeChain = op.catch(() => undefined);
+  await op;
+  return result;
+}
+
 export function updateState(
   updater: (draft: ExtensionStorageState) => ExtensionStorageState | void
 ): Promise<ExtensionStorageState> {
-  let updatedState: ExtensionStorageState;
-  const op = writeChain.then(async () => {
+  return runWithStorageLock(async () => {
     const current = await loadState();
     const res = updater(current);
-    updatedState = trimState(res ?? current);
+    const updatedState = trimState(res ?? current);
     await chrome.storage.local.set({ [STORAGE_KEY]: updatedState });
+    return updatedState;
   });
-  writeChain = op.catch(() => undefined);
-  return op.then(() => updatedState);
 }
 
 export function subscribeState(callback: (state: ExtensionStorageState) => void): () => void {
@@ -322,6 +391,7 @@ export function exportBackupJson(state: ExtensionStorageState, includeSecrets: b
   const payload = {
     exportedAt: new Date().toISOString(),
     schemaVersion: SCHEMA_VERSION,
+    uiTheme: state.uiTheme,
     sellerProfile: state.sellerProfile,
     styleLearning: {
       ...state.styleLearning,
@@ -363,6 +433,9 @@ export function parseBackupJson(
     throw new Error('Arquivo JSON inválido.');
   }
   const next = structuredClone(currentState);
+  if (parsed.uiTheme !== undefined) {
+    next.uiTheme = normalizeUiTheme(parsed.uiTheme);
+  }
   if (parsed.sellerProfile && typeof parsed.sellerProfile === 'object') {
     next.sellerProfile = {
       ...next.sellerProfile,
@@ -379,20 +452,41 @@ export function parseBackupJson(
     next.messageOrigins = parsed.messageOrigins as ExtensionStorageState['messageOrigins'];
   }
   if (Array.isArray(parsed.products)) {
-    next.products = parsed.products as ExtensionStorageState['products'];
+    next.products = sanitizeImportedProducts(parsed.products);
   }
+  next.listingSync = structuredClone(DEFAULT_LISTING_SYNC_STATUS);
   if (parsed.rules && typeof parsed.rules === 'object') {
+    const importedRules = parsed.rules as Partial<ExtensionStorageState['rules']>;
     next.rules = {
       ...next.rules,
-      ...(parsed.rules as Partial<ExtensionStorageState['rules']>),
+      ...importedRules,
+      confidenceThreshold:
+        typeof importedRules.confidenceThreshold === 'number' &&
+        Number.isFinite(importedRules.confidenceThreshold)
+          ? Math.max(0.5, Math.min(0.99, importedRules.confidenceThreshold))
+          : next.rules.confidenceThreshold,
+      debounceSeconds:
+        typeof importedRules.debounceSeconds === 'number' && Number.isFinite(importedRules.debounceSeconds)
+          ? Math.max(1, Math.min(90, importedRules.debounceSeconds))
+          : next.rules.debounceSeconds,
+      globalCooldownSeconds:
+        typeof importedRules.globalCooldownSeconds === 'number' &&
+        Number.isFinite(importedRules.globalCooldownSeconds)
+          ? Math.max(2, Math.min(300, importedRules.globalCooldownSeconds))
+          : next.rules.globalCooldownSeconds,
     };
   }
   if (parsed.discordWebhook && typeof parsed.discordWebhook === 'object') {
     const dw = parsed.discordWebhook as Partial<ExtensionStorageState['discordWebhook']>;
+    const candidateUrl = typeof dw.webhookUrl === 'string' ? dw.webhookUrl.trim() : '';
+    const safeWebhookUrl =
+      candidateUrl && isValidDiscordWebhookUrl(candidateUrl)
+        ? candidateUrl
+        : next.discordWebhook.webhookUrl;
     next.discordWebhook = {
       ...next.discordWebhook,
       ...dw,
-      webhookUrl: dw.webhookUrl?.trim() ? dw.webhookUrl : next.discordWebhook.webhookUrl,
+      webhookUrl: safeWebhookUrl,
     };
   }
   if (parsed.selectorOverrides && typeof parsed.selectorOverrides === 'object') {

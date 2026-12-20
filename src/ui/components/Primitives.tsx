@@ -1,10 +1,11 @@
 import { Check, ChevronDown } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 interface ToggleProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label?: string;
+  ariaLabel?: string;
   description?: string;
   accent?: 'neutral' | 'emerald';
   size?: 'sm' | 'md';
@@ -14,6 +15,7 @@ export function Toggle({
   checked,
   onChange,
   label,
+  ariaLabel,
   description,
   accent = 'emerald',
   size = 'md',
@@ -33,6 +35,7 @@ export function Toggle({
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={ariaLabel ?? label ?? 'Alternar opção'}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex shrink-0 items-center rounded-full transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 ${trackSize} ${trackColor}`}
     >
@@ -160,20 +163,24 @@ export function Notice({ tone, children, onDismiss }: NoticeProps) {
 
 interface FieldProps {
   label: string;
+  htmlFor?: string;
   hint?: string;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
 }
 
-export function Field({ label, hint, action, children, className = '' }: FieldProps) {
+export function Field({ label, htmlFor, hint, action, children, className = '' }: FieldProps) {
+  const labelId = useId();
   return (
     <div className={className}>
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <label className="text-xs font-medium text-zinc-300">{label}</label>
+        <label id={labelId} htmlFor={htmlFor} className="text-xs font-medium text-zinc-300">
+          {label}
+        </label>
         {action}
       </div>
-      {children}
+      <div aria-labelledby={!htmlFor ? labelId : undefined}>{children}</div>
       {hint && <p className="mt-1 text-[11px] leading-normal text-zinc-500">{hint}</p>}
     </div>
   );
@@ -218,12 +225,16 @@ export function Select<T extends string = string>({
   className = '',
 }: SelectProps<T>) {
   const [open, setOpen] = useState(false);
+  const [highlightedIdx, setHighlightedIdx] = useState(-1);
   const rootRef = useRef<HTMLDivElement>(null);
+  const listboxId = useId();
 
-  const selected = options.find((o) => o.value === value);
+  const selectedIndex = options.findIndex((o) => o.value === value);
+  const selected = selectedIndex >= 0 ? options[selectedIndex] : undefined;
 
   useEffect(() => {
     if (!open) return;
+    setHighlightedIdx(selectedIndex >= 0 ? selectedIndex : 0);
     const handlePointerDown = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -238,7 +249,41 @@ export function Select<T extends string = string>({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open]);
+  }, [open, selectedIndex]);
+
+  const handleTriggerKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (options.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+        setHighlightedIdx(selectedIndex >= 0 ? selectedIndex : 0);
+      } else {
+        setHighlightedIdx((prev) => (prev + 1) % options.length);
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+        setHighlightedIdx(selectedIndex >= 0 ? selectedIndex : options.length - 1);
+      } else {
+        setHighlightedIdx((prev) => (prev - 1 + options.length) % options.length);
+      }
+    } else if (e.key === 'Home' && open) {
+      e.preventDefault();
+      setHighlightedIdx(0);
+    } else if (e.key === 'End' && open) {
+      e.preventDefault();
+      setHighlightedIdx(options.length - 1);
+    } else if ((e.key === 'Enter' || e.key === ' ') && open && highlightedIdx >= 0) {
+      e.preventDefault();
+      const target = options[highlightedIdx];
+      if (target) {
+        onChange(target.value);
+        setOpen(false);
+      }
+    }
+  };
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>
@@ -246,7 +291,12 @@ export function Select<T extends string = string>({
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
+        aria-activedescendant={
+          open && highlightedIdx >= 0 ? `${listboxId}-opt-${highlightedIdx}` : undefined
+        }
         onClick={() => setOpen((v) => !v)}
+        onKeyDown={handleTriggerKeyDown}
         className="flex w-full items-center justify-between gap-2 rounded-[10px] border border-white/[0.08] bg-[#0b0b0d] px-3 py-2 text-left text-xs text-zinc-100 transition hover:border-white/[0.18] focus:border-white/40 focus:outline-none"
       >
         <span className={`truncate ${selected ? 'text-zinc-100' : 'text-zinc-500'}`}>
@@ -261,21 +311,29 @@ export function Select<T extends string = string>({
 
       {open && (
         <ul
+          id={listboxId}
           role="listbox"
           className="absolute right-0 left-0 z-50 mt-1 max-h-60 overflow-y-auto rounded-[10px] border border-white/[0.12] bg-[#16161a] p-1 shadow-2xl shadow-black/60"
         >
-          {options.map((opt) => {
+          {options.map((opt, idx) => {
             const active = opt.value === value;
+            const highlighted = idx === highlightedIdx;
             return (
-              <li key={opt.value} role="option" aria-selected={active}>
+              <li
+                key={opt.value}
+                id={`${listboxId}-opt-${idx}`}
+                role="option"
+                aria-selected={active}
+              >
                 <button
                   type="button"
+                  onMouseEnter={() => setHighlightedIdx(idx)}
                   onClick={() => {
                     onChange(opt.value);
                     setOpen(false);
                   }}
                   className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-xs transition ${
-                    active
+                    active || highlighted
                       ? 'bg-white/[0.1] font-medium text-zinc-100'
                       : 'text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100'
                   }`}

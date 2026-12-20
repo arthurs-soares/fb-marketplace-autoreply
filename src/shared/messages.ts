@@ -65,6 +65,25 @@ export type ExtensionMessage =
   | { type: 'STUDY_SELLER_STYLE'; payload?: { force?: boolean } }
   | { type: 'START_INBOX_STYLE_SCAN'; payload?: { maxThreads?: number } }
   | { type: 'STOP_INBOX_STYLE_SCAN' }
+  | { type: 'OPEN_LISTING_PICKER' }
+  | {
+      type: 'IMPORT_SELECTED_LISTINGS';
+      payload: {
+        items: Array<{
+          listingId: string;
+          listingUrl: string;
+          title: string;
+          priceText?: string;
+          statusText?: string;
+          isSold?: boolean;
+          isPending?: boolean;
+          description?: string;
+          condition?: string;
+        }>;
+        autoStudyWithAI: boolean;
+      };
+    }
+  | { type: 'STOP_LISTINGS_SYNC' }
   | {
       type: 'RUN_PLAYGROUND';
       payload: {
@@ -85,11 +104,21 @@ export type ExtensionMessage =
     }
   | { type: 'DISMISS_REVIEW_ITEM'; payload: { reviewId: string } }
   | { type: 'OPEN_OR_FOCUS_MARKETPLACE'; payload?: { url?: string } }
-  | { type: 'OPEN_SIDE_PANEL' }
+  | { type: 'OPEN_SIDE_PANEL'; payload?: { windowId?: number } }
   | { type: 'RUN_DIAGNOSTICS_ACTIVE_TAB' }
   | { type: 'FORCE_SCAN_ACTIVE_TAB' }
   | { type: 'CLEAR_LOGS' }
   | { type: 'RESET_THREAD_PAUSE'; payload: { threadId: string } }
+  | {
+      type: 'SET_THREAD_AI_ENABLED';
+      payload: {
+        threadId: string;
+        enabled: boolean;
+        buyerName?: string;
+        listingTitle?: string;
+        threadUrl?: string;
+      };
+    }
   | { type: 'SEND_COACH_CHAT_MESSAGE'; payload: { text: string } }
   | { type: 'UNDO_COACH_CHANGES'; payload: { messageId: string } }
   | { type: 'CLEAR_COACH_CHAT' }

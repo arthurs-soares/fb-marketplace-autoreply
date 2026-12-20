@@ -196,7 +196,7 @@ function cleanMarketplaceTitle(raw: string): string {
     .trim();
 }
 
-function buildSmartKeywords(
+export function buildSmartKeywords(
   title: string,
   sku: string | undefined,
   brand: string | undefined,

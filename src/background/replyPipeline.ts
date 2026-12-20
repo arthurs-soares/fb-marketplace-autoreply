@@ -4,7 +4,7 @@ import {
   getActiveModelName,
   isProviderConfigured,
 } from '../core/ai/provider';
-import { evaluateDecisionGuard } from '../core/decisionGuard';
+import { evaluateDecisionGuard, evaluatePreAiGuard } from '../core/decisionGuard';
 import { matchProduct } from '../core/productMatcher';
 import { checkThreadEligibility } from '../core/rateLimiter';
 import {
@@ -42,6 +42,51 @@ const pendingInFlightRetry = new Map<
   { snapshot: ThreadSnapshot; senderTabId?: number; force: boolean }
 >();
 const MAX_SEND_BUBBLES = 3;
+export const THREAD_RETRY_ALARM_PREFIX = 'thread-retry:';
+const SESSION_RETRIES_KEY = 'fb_marketplace_pending_retries_v1';
+const ALARM_THRESHOLD_MS = 20_000;
+
+interface StoredRetryEntry {
+  snapshot: ThreadSnapshot;
+  senderTabId?: number;
+  scheduledAt: number;
+}
+
+async function saveSessionRetry(entry: StoredRetryEntry): Promise<void> {
+  if (!chrome.storage?.session) return;
+  try {
+    const res = await chrome.storage.session.get(SESSION_RETRIES_KEY);
+    const map = (res[SESSION_RETRIES_KEY] as Record<string, StoredRetryEntry> | undefined) ?? {};
+    map[entry.snapshot.threadId] = entry;
+    await chrome.storage.session.set({ [SESSION_RETRIES_KEY]: map });
+  } catch {
+    // Fallback silencioso se storage.session indisponível
+  }
+}
+
+async function popSessionRetry(threadId: string): Promise<StoredRetryEntry | null> {
+  if (!chrome.storage?.session) return null;
+  try {
+    const res = await chrome.storage.session.get(SESSION_RETRIES_KEY);
+    const map = (res[SESSION_RETRIES_KEY] as Record<string, StoredRetryEntry> | undefined) ?? {};
+    const entry = map[threadId] ?? null;
+    if (entry) {
+      delete map[threadId];
+      await chrome.storage.session.set({ [SESSION_RETRIES_KEY]: map });
+    }
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+export async function handleThreadRetryAlarm(alarmName: string): Promise<void> {
+  if (!alarmName.startsWith(THREAD_RETRY_ALARM_PREFIX)) return;
+  const threadId = alarmName.slice(THREAD_RETRY_ALARM_PREFIX.length);
+  const entry = await popSessionRetry(threadId);
+  if (!entry) return;
+  await processThreadCandidate(entry.snapshot, entry.senderTabId, false);
+}
 
 function withTabSendLock<T>(tabId: number, fn: () => Promise<T>): Promise<T> {
   const prev = tabSendChains.get(tabId) ?? Promise.resolve();
@@ -64,9 +109,18 @@ function scheduleThreadRetry(
   senderTabId: number | undefined,
   delayMs: number
 ): void {
-  const existing = retryTimersByThread.get(snapshot.threadId);
-  if (existing) clearTimeout(existing);
+  clearThreadRetry(snapshot.threadId);
   const safeDelay = Math.max(800, Math.min(45_000, delayMs));
+  // Acima de 20s usamos chrome.alarms + storage.session para sobreviver à hibernação de 30s do SW MV3
+  if (safeDelay > ALARM_THRESHOLD_MS && chrome.alarms?.create && chrome.storage?.session) {
+    void saveSessionRetry({ snapshot, senderTabId, scheduledAt: Date.now() }).then(() => {
+      chrome.alarms.create(`${THREAD_RETRY_ALARM_PREFIX}${snapshot.threadId}`, {
+        when: Date.now() + safeDelay,
+      });
+    });
+    return;
+  }
+
   const timer = setTimeout(() => {
     retryTimersByThread.delete(snapshot.threadId);
     void processThreadCandidate(snapshot, senderTabId, false);
@@ -80,6 +134,10 @@ function clearThreadRetry(threadId: string): void {
     clearTimeout(existing);
     retryTimersByThread.delete(threadId);
   }
+  if (chrome.alarms?.clear) {
+    chrome.alarms.clear(`${THREAD_RETRY_ALARM_PREFIX}${threadId}`).catch(() => undefined);
+  }
+  void popSessionRetry(threadId);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -268,6 +326,9 @@ export async function processThreadCandidate(
         await updateState((draft) => {
           const ts = getOrCreateThreadState(draft, snapshot.threadId);
           ts.humanPausedUntil = Date.now() + draft.rules.humanTakeoverHours * 3600_000;
+          ts.buyerName = snapshot.buyerName || ts.buyerName;
+          ts.listingTitle = snapshot.listingTitle || ts.listingTitle;
+          ts.threadUrl = snapshot.threadUrl || ts.threadUrl;
           ts.lastUpdatedAt = Date.now();
           if (lastSellerMsg?.text?.trim()) {
             draft.messageOrigins = upsertMessageOrigins(draft.messageOrigins, [
@@ -340,7 +401,79 @@ export async function processThreadCandidate(
       return;
     }
 
+    const threadStateBefore = state.threadStates[snapshot.threadId];
     const match = matchProduct(state.products, snapshot.listingTitle, snapshot.listingId);
+
+    // Pré-triagem determinística: evita gastar tokens em eventos que sempre vão para revisão humana
+    if (!force) {
+      const preGuard = evaluatePreAiGuard({
+        rules: state.rules,
+        lastBuyerMessage: snapshot.lastBuyerMessageText,
+        lastBuyerHasOnlyMedia: snapshot.lastBuyerHasOnlyMedia,
+        threadAutoReplyCount: threadStateBefore?.autoReplyCount ?? 0,
+        allowWhatsappInChat: state.sellerProfile.allowWhatsappInChat,
+      });
+
+      if (preGuard) {
+        let createdReviewId = '';
+        let shouldNotifyDiscord = false;
+        const updated = await updateState((draft) => {
+          draft.processedHashes[snapshot.lastBuyerMessageHash] = Date.now();
+          const prevPending = draft.reviewQueue.find(
+            (r) => r.status === 'pending' && r.threadId === snapshot.threadId
+          );
+          shouldNotifyDiscord =
+            prevPending?.lastBuyerMessageHash !== snapshot.lastBuyerMessageHash;
+
+          const item = upsertReviewItem(draft, {
+            threadId: snapshot.threadId,
+            threadUrl: snapshot.threadUrl,
+            buyerName: snapshot.buyerName,
+            listingId: snapshot.listingId,
+            listingTitle: snapshot.listingTitle,
+            listingPriceText: snapshot.listingPriceText,
+            matchedProductId: match.product?.id,
+            matchedProductTitle: match.product?.title,
+            lastBuyerMessage: snapshot.lastBuyerMessageText,
+            lastBuyerMessageHash: snapshot.lastBuyerMessageHash,
+            suggestedReply: '',
+            suggestedMessages: [],
+            reason: preGuard.reason,
+            intent: preGuard.intent,
+            confidence: 1,
+            missingInfo: [],
+            guardCode: preGuard.guardCode,
+          });
+          createdReviewId = item.id;
+
+          appendLog(draft, {
+            level: 'warning',
+            type: 'escalated',
+            threadId: snapshot.threadId,
+            buyerName: snapshot.buyerName,
+            listingTitle: snapshot.listingTitle,
+            tokensUsed: 0,
+            latencyMs: 0,
+            summary: `Encaminhado para revisão sem chamar IA (pré-triagem local · ${preGuard.guardCode})`,
+            detail: `${preGuard.reason} | Msg: "${snapshot.lastBuyerMessageText.slice(0, 120)}"`,
+          });
+        });
+
+        const created = updated.reviewQueue.find((r) => r.id === createdReviewId);
+        if (created) {
+          notifyReviewNeeded(created);
+          if (shouldNotifyDiscord) {
+            void notifyDiscordReviewNeeded(updated.discordWebhook, created);
+          }
+        }
+        await updateExtensionBadge(updated);
+        return;
+      }
+    }
+
+    const hasSellerReplied =
+      (threadStateBefore?.autoReplyCount ?? 0) > 0 ||
+      snapshot.messages.some((m) => m.role === 'seller');
     const prompt = buildMarketplacePrompt({
       sellerProfile: state.sellerProfile,
       styleProfile: state.styleLearning.applyToReplies ? state.styleLearning.profile : null,
@@ -350,6 +483,7 @@ export async function processThreadCandidate(
       listingPriceText: snapshot.listingPriceText,
       buyerName: snapshot.buyerName,
       messages: snapshot.messages,
+      hasSellerReplied,
     });
 
     const activeProvider = state.provider.activeProvider;
@@ -396,7 +530,7 @@ export async function processThreadCandidate(
         });
       });
       if (/401|403|expir|API Key|não conectado/i.test(errMsg)) {
-        notifyCriticalError('Falha de autenticação na IA', errMsg);
+        notifyCriticalError('Falha de autenticação na IA', errMsg, 'ai-auth');
         void notifyDiscordCriticalError(
           state.discordWebhook,
           'Falha de autenticação na IA',
@@ -407,7 +541,6 @@ export async function processThreadCandidate(
     }
     const aiLatencyMs = Math.round(performance.now() - aiStartedAt);
 
-    const threadStateBefore = state.threadStates[snapshot.threadId];
     const guard = evaluateDecisionGuard({
       decision,
       rules: state.rules,
@@ -417,6 +550,8 @@ export async function processThreadCandidate(
       threadAutoReplyCount: threadStateBefore?.autoReplyCount ?? 0,
       splitMessagesMode: state.styleLearning.splitMessagesMode,
       allowWhatsappInChat: state.sellerProfile.allowWhatsappInChat,
+      messages: snapshot.messages,
+      buyerName: snapshot.buyerName,
     });
 
     if (guard.finalAction === 'ignore') {

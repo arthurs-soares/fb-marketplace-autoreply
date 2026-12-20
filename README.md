@@ -14,9 +14,9 @@ Extensão Manifest V3 para responder automaticamente mensagens recebidas no **Fa
    - Edge: `edge://extensions`
    - Brave: `brave://extensions`
 3. Ative **Modo do desenvolvedor** (canto superior direito).
-4. Clique em **Carregar sem compactação** (*Load unpacked*) e selecione a pasta:
+4. Clique em **Carregar sem compactação** (*Load unpacked*) e selecione a pasta gerada na raiz do projeto:
    ```text
-   d:\Projetos\fb-marketplace-autoreply\dist
+   ./dist
    ```
 
 ## Primeiros passos recomendados
@@ -35,6 +35,9 @@ A extensão mantém um Watchdog (`chrome.alarms` a cada 1 min) e define `autoDis
 
 ## Scripts de desenvolvimento
 
+- `npm run icons` — regenera `public/icons/icon-{16,24,32,48,128}.png` a partir de `scripts/icon-master.png`
+- `npm run dev` — executa o build do Vite em modo watch para iteração local
 - `npm run typecheck` — checagem estrita TypeScript
-- `npm run test` — executa toda a suíte unitária Vitest
+- `npm run test` — executa toda a suíte unitária e de integração Vitest
 - `npm run build` — valida tipos e gera `dist/` pronto para o navegador
+- `npm run package` — executa o build, valida o `dist/manifest.json` + arquivos obrigatórios e gera `dist.zip` pronto para submissão na Chrome Web Store

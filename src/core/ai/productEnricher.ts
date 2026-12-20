@@ -132,7 +132,7 @@ export function buildProductStudyPrompt(
     'REGRAS INVIOLÁVEIS:',
     '1. NUNCA invente preço, valor mínimo, tempo de uso, nota fiscal, garantia, defeitos ou acessórios que não estejam explicitamente escritos nos dados do produto.',
     '2. Se houver observações pendentes como "[Conferir ...]" ou "[confirmar ...]", NÃO transforme em afirmação nem responda "Sim" no FAQ: mantenha o aviso na descrição e liste claramente em `pendingItems`.',
-    '3. Se `listedPrice` ou `minPrice` estiverem vazios, adicione lembrete curto em `pendingItems` (ex.: "Definir preço anunciado", "Definir valor mínimo").',
+    '3. Se `listedPrice` ou `minPrice` estiverem vazios, adicione lembrete curto em `pendingItems` (ex.: "Definir preço anunciado", "Definir valor mínimo"). Se a descrição estiver vazia ou muito curta (ex.: anúncio importado só com título), NÃO invente especificações — adicione lembrete em `pendingItems` (ex.: "Completar detalhes do produto (condição, acessórios, medidas)").',
     '4. `title`: título claro e objetivo em PT-BR preservando marca, modelo, cor e variação (ex.: Com/Sem Microfone).',
     '5. `matchKeywords`: 3 a 6 palavras-chave curtas e específicas que identifiquem SOMENTE este produto e variação. PROIBIDO incluir marcas concorrentes (ex.: Logitech, Samsung, AOC, Dell, Moondrop) ou termos genéricos soltos (ex.: "mouse gamer", "fone com fio", "setup gamer").',
     '6. `description`: ficha técnica/comercial limpa e factual em PT-BR (condição, especificações principais, itens inclusos, defeitos se houver). Remova frases de marketing ("chama no chat", "respondo rápido"), emojis e cópias repetidas de OLX/Instagram/WhatsApp. Dentro do JSON, escape quebras de linha como \\n e evite aspas duplas literais (escreva "pol." em vez de ").',
@@ -157,6 +157,7 @@ export function buildProductStudyPrompt(
     '=== DADOS ATUAIS DO PRODUTO ===',
     `Título atual: ${product.title || '(vazio)'}`,
     `Status: ${product.status}`,
+    ...(product.listingCondition ? [`Condição no anúncio: ${product.listingCondition}`] : []),
     `Preço anunciado: ${product.listedPrice !== undefined ? `R$ ${product.listedPrice}` : 'NÃO DEFINIDO'}`,
     `Valor mínimo: ${product.minPrice !== undefined ? `R$ ${product.minPrice}` : 'NÃO DEFINIDO'}`,
     `SKU/Marca em PDFs: ${(product.pdfDocuments ?? [])

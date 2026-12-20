@@ -29,10 +29,6 @@ const GEMINI_RESPONSE_SCHEMA = {
         'other',
       ],
     },
-    replyText: {
-      type: 'STRING',
-      nullable: true,
-    },
     replyMessages: {
       type: 'ARRAY',
       items: { type: 'STRING' },
@@ -45,7 +41,7 @@ const GEMINI_RESPONSE_SCHEMA = {
       items: { type: 'STRING' },
     },
   },
-  required: ['action', 'confidence', 'intent', 'reason'],
+  required: ['action', 'confidence', 'intent', 'replyMessages', 'reason'],
 };
 
 interface GeminiModelsPayload {
@@ -249,7 +245,7 @@ export async function callGeminiJson(
     throw new Error('Nenhum modelo Google Gemini selecionado.');
   }
 
-  const maxOutputTokens = options.maxOutputTokens ?? 700;
+  const maxOutputTokens = options.maxOutputTokens ?? 600;
   const temperature = options.temperature ?? 0.2;
 
   let res = await postGeminiGenerate(

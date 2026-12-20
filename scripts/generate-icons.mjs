@@ -215,8 +215,8 @@ applyRoundedMask(rgba, width, height, 0.22);
 
 const outDir = resolve(process.cwd(), 'public', 'icons');
 mkdirSync(outDir, { recursive: true });
-for (const size of [16, 48, 128]) {
+for (const size of [16, 24, 32, 48, 128]) {
   const resized = downsampleRgba(rgba, width, height, size);
   writeFileSync(resolve(outDir, `icon-${size}.png`), encodePng(resized, size, size));
 }
-console.log('Generated extension icons (16, 48, 128) in public/icons/ from scripts/icon-master.png');
+console.log('Generated extension icons (16, 24, 32, 48, 128) in public/icons/ from scripts/icon-master.png');

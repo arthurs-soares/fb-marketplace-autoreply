@@ -1,5 +1,6 @@
 import { BellRing, Eye, EyeOff } from 'lucide-react';
 import { useState } from 'react';
+import { getDiscordWebhookOriginPattern } from '../../../background/messageSecurity';
 import {
   isValidDiscordWebhookUrl,
   normalizeDiscordUserId,
@@ -42,9 +43,44 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
     });
   };
 
+  const ensureDiscordHostPermission = async (webhookUrl: string): Promise<boolean> => {
+    const origin = getDiscordWebhookOriginPattern(webhookUrl);
+    if (!origin || !chrome.permissions?.request) return true;
+    try {
+      const already = await chrome.permissions.contains({ origins: [origin] });
+      if (already) return true;
+      return await chrome.permissions.request({ origins: [origin] });
+    } catch {
+      return true;
+    }
+  };
+
+  const handleToggleDiscordEnabled = async (next: boolean) => {
+    if (next && isValidDiscordWebhookUrl(dw.webhookUrl)) {
+      const granted = await ensureDiscordHostPermission(dw.webhookUrl);
+      if (!granted) {
+        setWebhookStatus({
+          type: 'err',
+          text: 'Permissão de acesso ao Discord recusada. Autorize para ativar notificações via Webhook.',
+        });
+        return;
+      }
+    }
+    setDiscord('enabled', next);
+  };
+
   const handleTestDiscord = async () => {
     setTestingWebhook(true);
     setWebhookStatus(null);
+    const granted = await ensureDiscordHostPermission(dw.webhookUrl);
+    if (!granted) {
+      setTestingWebhook(false);
+      setWebhookStatus({
+        type: 'err',
+        text: 'Permissão opcional do navegador para acessar o Discord foi recusada.',
+      });
+      return;
+    }
     const resp = await sendRuntimeMessage({
       type: 'TEST_DISCORD_WEBHOOK',
       payload: {
@@ -320,8 +356,9 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
           </div>
           <Toggle
             checked={dw.enabled}
-            onChange={(v) => setDiscord('enabled', v)}
+            onChange={(v) => void handleToggleDiscordEnabled(v)}
             accent="emerald"
+            ariaLabel="Ativar notificações no Discord"
           />
         </div>
 
@@ -347,6 +384,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
                 type="button"
                 onClick={() => setShowWebhookUrl((v) => !v)}
                 title={showWebhookUrl ? 'Ocultar URL' : 'Mostrar URL'}
+                aria-label={showWebhookUrl ? 'Ocultar URL do Webhook' : 'Mostrar URL do Webhook'}
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-white/[0.08] bg-[#0b0b0d] text-zinc-400 transition hover:border-white/[0.18] hover:text-zinc-100"
               >
                 {showWebhookUrl ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}

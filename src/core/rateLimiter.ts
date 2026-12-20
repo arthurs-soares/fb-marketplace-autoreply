@@ -127,6 +127,14 @@ export function checkThreadEligibility(
     return { eligible: false, skipReason: 'Automação está pausada.' };
   }
 
+  const threadState = state.threadStates[snapshot.threadId];
+  if (threadState?.aiDisabled) {
+    return {
+      eligible: false,
+      skipReason: 'IA desligada manualmente nesta conversa.',
+    };
+  }
+
   if (!snapshot.isMarketplace) {
     return { eligible: false, skipReason: 'Conversa não confirmada como Facebook Marketplace.' };
   }
@@ -149,8 +157,6 @@ export function checkThreadEligibility(
   if (state.processedHashes[snapshot.lastBuyerMessageHash]) {
     return { eligible: false, skipReason: 'Mensagem já processada anteriormente.' };
   }
-
-  const threadState = state.threadStates[snapshot.threadId];
 
   // Janela mínima de estabilização pós-envio na mesma conversa (evita reenvio enquanto DOM renderiza a bolha)
   if (threadState?.lastAutoReplyAt && now - threadState.lastAutoReplyAt < 10_000) {

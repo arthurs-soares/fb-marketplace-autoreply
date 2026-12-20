@@ -91,6 +91,29 @@ export function SidePanelApp() {
     await sendRuntimeMessage({ type: 'DISMISS_REVIEW_ITEM', payload: { reviewId } });
   };
 
+  const handleToggleThreadAI = async (item: ReviewQueueItem, nextEnabled: boolean) => {
+    const resp = await sendRuntimeMessage({
+      type: 'SET_THREAD_AI_ENABLED',
+      payload: {
+        threadId: item.threadId,
+        enabled: nextEnabled,
+        buyerName: item.buyerName,
+        listingTitle: item.listingTitle,
+        threadUrl: item.threadUrl,
+      },
+    });
+    if (!resp.ok) {
+      setFeedback({ type: 'err', text: resp.error });
+    } else {
+      setFeedback({
+        type: 'ok',
+        text: nextEnabled
+          ? `IA ligada para ${item.buyerName}.`
+          : `IA desligada para ${item.buyerName}.`,
+      });
+    }
+  };
+
   const handleLearnFaqOrCreateProduct = async (item: ReviewQueueItem) => {
     const answerText = getDraftText(item).trim();
     if (!answerText) {
@@ -219,6 +242,7 @@ export function SidePanelApp() {
             type="button"
             onClick={() => chrome.runtime.openOptionsPage()}
             title="Configurações"
+            aria-label="Abrir configurações"
             className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200"
           >
             <Settings className="h-4 w-4" />
@@ -226,7 +250,7 @@ export function SidePanelApp() {
         </div>
 
         {/* Underline Tabs */}
-        <nav className="flex items-center gap-4 px-4">
+        <nav role="tablist" aria-label="Abas do painel lateral" className="flex items-center gap-4 px-4">
           {(
             [
               { id: 'review', label: 'Revisão', badge: pendingItems.length },
@@ -240,6 +264,8 @@ export function SidePanelApp() {
               <button
                 key={item.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setTab(item.id)}
                 className={`relative inline-flex items-center gap-1.5 py-2.5 text-xs font-medium transition ${
                   active ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
@@ -281,7 +307,14 @@ export function SidePanelApp() {
               description="Mensagens que precisarem de atenção aparecerão aqui com rascunho pronto para envio."
             />
           ) : (
-            pendingItems.map((item) => (
+            pendingItems.map((item) => {
+              const threadState = state.threadStates[item.threadId];
+              const isHumanPaused =
+                !threadState?.aiDisabled &&
+                Boolean(threadState?.humanPausedUntil && threadState.humanPausedUntil > Date.now());
+              const isThreadAiOn = !threadState?.aiDisabled && !isHumanPaused;
+
+              return (
               <article
                 key={item.id}
                 className="space-y-3 rounded-xl border border-white/[0.08] bg-[#121215] p-3.5"
@@ -306,9 +339,39 @@ export function SidePanelApp() {
                       {item.listingTitle}
                     </div>
                   </div>
-                  <span className="shrink-0 font-mono text-[10px] text-zinc-600 tabular-nums">
-                    {formatTime(item.createdAt)}
-                  </span>
+                  <div className="flex shrink-0 flex-col items-end gap-1.5">
+                    <span className="font-mono text-[10px] text-zinc-600 tabular-nums">
+                      {formatTime(item.createdAt)}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`text-[10px] font-medium ${
+                          threadState?.aiDisabled
+                            ? 'text-rose-300'
+                            : isHumanPaused
+                              ? 'text-amber-300'
+                              : 'text-emerald-300/80'
+                        }`}
+                      >
+                        {threadState?.aiDisabled
+                          ? 'IA off'
+                          : isHumanPaused
+                            ? 'Pausada'
+                            : 'IA ativa'}
+                      </span>
+                      <Toggle
+                        size="sm"
+                        accent="emerald"
+                        checked={isThreadAiOn}
+                        onChange={(next) => void handleToggleThreadAI(item, next)}
+                        ariaLabel={
+                          isThreadAiOn
+                            ? `Desligar IA na conversa com ${item.buyerName}`
+                            : `Ligar IA na conversa com ${item.buyerName}`
+                        }
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 {/* Buyer message */}
@@ -370,6 +433,7 @@ export function SidePanelApp() {
                     <button
                       type="button"
                       title="Abrir no Facebook"
+                      aria-label={`Abrir conversa de ${item.buyerName} no Facebook`}
                       onClick={() =>
                         sendRuntimeMessage({
                           type: 'OPEN_OR_FOCUS_MARKETPLACE',
@@ -388,6 +452,11 @@ export function SidePanelApp() {
                           ? 'Salvar resposta no FAQ do produto'
                           : 'Cadastrar anúncio com este FAQ'
                       }
+                      aria-label={
+                        item.matchedProductId
+                          ? 'Salvar resposta no FAQ do produto'
+                          : 'Cadastrar anúncio com este FAQ'
+                      }
                       onClick={() => void handleLearnFaqOrCreateProduct(item)}
                       className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200"
                     >
@@ -397,6 +466,7 @@ export function SidePanelApp() {
                     <button
                       type="button"
                       title="Ajustar padrão no Chat IA"
+                      aria-label="Ajustar padrão desta resposta no Chat IA"
                       onClick={() => {
                         setChatPrefill(
                           `Sobre a conversa com ${item.buyerName} (${item.listingTitle}) — a IA sugeriu "${getDraftText(item).slice(0, 140)}": `
@@ -411,6 +481,7 @@ export function SidePanelApp() {
                     <button
                       type="button"
                       title="Descartar"
+                      aria-label={`Descartar revisão de ${item.buyerName}`}
                       onClick={() => void handleDismiss(item.id)}
                       className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-rose-500/10 hover:text-rose-300"
                     >
@@ -419,7 +490,8 @@ export function SidePanelApp() {
                   </div>
                 </div>
               </article>
-            ))
+              );
+            })
           )}
         </main>
       )}
@@ -458,6 +530,7 @@ export function SidePanelApp() {
                 <button
                   type="button"
                   title="Limpar logs"
+                  aria-label="Limpar todos os logs de atividade"
                   onClick={() => sendRuntimeMessage({ type: 'CLEAR_LOGS' })}
                   className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-rose-300"
                 >

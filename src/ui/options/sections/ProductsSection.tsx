@@ -1,11 +1,14 @@
 import {
   ChevronDown,
   Download,
+  ExternalLink,
   FileText,
   Package,
   Paperclip,
   Plus,
   Sparkles,
+  Square,
+  Store,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -17,11 +20,12 @@ import {
   type ParsedKitPdf,
 } from '../../../core/pdf/kitAnuncioParser';
 import { importPdfFile } from '../../../core/pdf/pdfExtractor';
-import { normalizeText } from '../../../core/productMatcher';
+import { extractListingId, normalizeText } from '../../../core/productMatcher';
 import type { StudyProductResponseData } from '../../../shared/messages';
 import { exportBackupJson, parseBackupJson } from '../../../shared/storage';
 import type {
   ExtensionStorageState,
+  ListingSyncStatus,
   MinPricePolicy,
   ProductItem,
   ProductStatus,
@@ -67,6 +71,50 @@ function statusLabel(status: ProductStatus): string {
   return 'Vendido';
 }
 
+function formatSyncPhaseLabel(sync: ListingSyncStatus): string {
+  switch (sync.phase) {
+    case 'fetching_details':
+      return `Lendo descrição ${Math.min(sync.processedCount + 1, Math.max(sync.totalToProcess, 1))}/${sync.totalToProcess}${
+        sync.currentListingTitle ? `: ${sync.currentListingTitle}` : ''
+      }`;
+    case 'studying_ai':
+      return `Organizando com IA (${Math.min(sync.studiedCount + 1, Math.max(sync.studyTotal, 1))}/${sync.studyTotal})${
+        sync.currentListingTitle ? `: ${sync.currentListingTitle}` : ''
+      }`;
+    default:
+      return 'Importando anúncios selecionados...';
+  }
+}
+
+function computeSyncProgressPct(sync: ListingSyncStatus): number {
+  if (sync.phase === 'fetching_details') {
+    const ratio = sync.totalToProcess > 0 ? sync.processedCount / sync.totalToProcess : 1;
+    const maxPart = sync.autoStudyWithAI ? 65 : 95;
+    return Math.min(98, Math.round(5 + ratio * maxPart));
+  }
+  if (sync.phase === 'studying_ai') {
+    const ratio = sync.studyTotal > 0 ? sync.studiedCount / sync.studyTotal : 1;
+    return Math.min(99, Math.round(70 + ratio * 29));
+  }
+  return 100;
+}
+
+function formatSyncSummaryText(sync: ListingSyncStatus): string {
+  const parts: string[] = [];
+  if (sync.createdCount > 0) parts.push(`${sync.createdCount} criado(s)`);
+  if (sync.updatedCount > 0) parts.push(`${sync.updatedCount} atualizado(s)`);
+  if (sync.unchangedCount > 0) parts.push(`${sync.unchangedCount} sem alterações`);
+  if (sync.studiedCount > 0) parts.push(`${sync.studiedCount} organizado(s) pela IA`);
+  if (sync.skippedSoldCount > 0 || sync.skippedDraftCount > 0) {
+    const skipped: string[] = [];
+    if (sync.skippedSoldCount > 0) skipped.push(`${sync.skippedSoldCount} vendido(s)`);
+    if (sync.skippedDraftCount > 0) skipped.push(`${sync.skippedDraftCount} rascunho(s)`);
+    parts.push(`ignorados: ${skipped.join(', ')}`);
+  }
+  if (sync.failedCount > 0) parts.push(`${sync.failedCount} aviso(s)`);
+  return parts.length > 0 ? parts.join(' · ') : 'Nenhum item alterado.';
+}
+
 function findMatchingProductIndex(
   products: ProductItem[],
   parsedTitle: string,
@@ -93,9 +141,11 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
     null
   );
   const [importingPdf, setImportingPdf] = useState(false);
+  const [openingPicker, setOpeningPicker] = useState(false);
   const [studyingId, setStudyingId] = useState<string | null>(null);
   const [studyProgress, setStudyProgress] = useState<string | null>(null);
   const aiReady = isProviderConfigured(state.provider);
+  const listingSync = state.listingSync;
 
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const pdfBatchInputRef = useRef<HTMLInputElement>(null);
@@ -108,9 +158,9 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
   const [keywordsDraft, setKeywordsDraft] = useState('');
   useEffect(() => {
     setKeywordsDraft(selectedProduct ? selectedProduct.matchKeywords.join(', ') : '');
-    // Ressincroniza ao trocar de produto ou após estudo com IA
+    // Ressincroniza ao trocar de produto, após estudo com IA ou após sincronização do Facebook
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedProduct?.id, selectedProduct?.lastStudiedAt]);
+  }, [selectedProduct?.id, selectedProduct?.lastStudiedAt, selectedProduct?.syncedFromMarketplaceAt]);
 
   const handleAdd = async () => {
     const prod = createEmptyProduct();
@@ -283,6 +333,28 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
     });
   };
 
+  const handleOpenListingPicker = async () => {
+    setFeedback(null);
+    setOpeningPicker(true);
+    const resp = await sendRuntimeMessage({ type: 'OPEN_LISTING_PICKER' });
+    setOpeningPicker(false);
+    if (!resp.ok) {
+      setFeedback({ type: 'err', text: resp.error });
+    }
+  };
+
+  const handleStopListingsSync = async () => {
+    await sendRuntimeMessage({ type: 'STOP_LISTINGS_SYNC' });
+  };
+
+  const handleDismissSyncSummary = () => {
+    void mutate((draft) => {
+      draft.listingSync.phase = 'idle';
+      draft.listingSync.lastError = null;
+      draft.listingSync.lastFinishedAt = undefined;
+    });
+  };
+
   const handleStudyProduct = async (productId: string) => {
     setStudyingId(productId);
     setStudyProgress('Estudando produto com IA...');
@@ -371,14 +443,36 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
         <div className="space-y-1">
           <h2 className="text-base font-semibold tracking-tight text-zinc-100">Produtos</h2>
           <p className="text-xs text-zinc-500">
-            Cadastre manualmente ou importe PDFs de Kit de Anúncio para dar contexto à IA.
+            Selecione seus anúncios direto no Facebook, importe PDFs ou cadastre manualmente para dar contexto à IA.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {listingSync.running ? (
+            <button
+              type="button"
+              onClick={() => void handleStopListingsSync()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-400/20"
+            >
+              <Square className="h-3 w-3 fill-current" />
+              Cancelar importação
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={importingPdf || studyingId !== null || openingPicker}
+              onClick={() => void handleOpenListingPicker()}
+              title="Abre seus anúncios no Facebook Marketplace com checkboxes em cada card para escolher quais importar"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#16161a] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/[0.22] hover:text-white disabled:opacity-40"
+            >
+              <Store className="h-3.5 w-3.5" />
+              {openingPicker ? 'Abrindo Facebook...' : 'Selecionar no Facebook'}
+            </button>
+          )}
+
           <button
             type="button"
-            disabled={importingPdf}
+            disabled={importingPdf || listingSync.running}
             onClick={() => pdfBatchInputRef.current?.click()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#16161a] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/[0.22] hover:text-white disabled:opacity-40"
           >
@@ -439,6 +533,71 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
         </div>
       </header>
 
+      {listingSync.running && (
+        <div className="space-y-2.5 rounded-xl border border-emerald-400/25 bg-[#121215] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <StatusDot tone="success" pulse />
+              <span className="truncate text-xs font-medium text-zinc-100">
+                {formatSyncPhaseLabel(listingSync)}
+              </span>
+            </div>
+            <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+              {computeSyncProgressPct(listingSync)}%
+            </span>
+          </div>
+
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+            <div
+              className="h-full rounded-full bg-emerald-400/80 transition-all duration-300"
+              style={{ width: `${computeSyncProgressPct(listingSync)}%` }}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500 tabular-nums">
+            <span>
+              {listingSync.createdCount} criado(s) · {listingSync.updatedCount} atualizado(s) ·{' '}
+              {listingSync.unchangedCount} sem alterações
+              {listingSync.studiedCount > 0 ? ` · ${listingSync.studiedCount} com IA` : ''}
+            </span>
+            <span>Você pode acompanhar ou cancelar também pela barra na aba do Facebook.</span>
+          </div>
+        </div>
+      )}
+
+      {!listingSync.running &&
+        (listingSync.phase === 'completed' ||
+          listingSync.phase === 'cancelled' ||
+          listingSync.phase === 'error') && (
+          <Notice
+            tone={
+              listingSync.phase === 'error'
+                ? 'error'
+                : listingSync.phase === 'cancelled' || listingSync.failedCount > 0 || Boolean(listingSync.lastError)
+                  ? 'warning'
+                  : 'success'
+            }
+            onDismiss={handleDismissSyncSummary}
+          >
+            {listingSync.phase === 'error' ? (
+              <span>
+                <span className="font-medium">Erro ao sincronizar anúncios:</span>{' '}
+                {listingSync.lastError}
+              </span>
+            ) : listingSync.phase === 'cancelled' ? (
+              <span>
+                <span className="font-medium">Sincronização cancelada:</span>{' '}
+                {formatSyncSummaryText(listingSync)}
+              </span>
+            ) : (
+              <span>
+                <span className="font-medium">Sincronização concluída:</span>{' '}
+                {listingSync.lastError || formatSyncSummaryText(listingSync)}
+              </span>
+            )}
+          </Notice>
+        )}
+
       {studyProgress && (
         <Notice tone="info">{studyProgress}</Notice>
       )}
@@ -462,14 +621,23 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
         <EmptyState
           icon={<Package className="h-6 w-6 stroke-[1.5]" />}
           title="Nenhum produto cadastrado"
-          description="Importe um ou mais PDFs de Kit de Anúncio ou crie manualmente para dar contexto completo à IA."
+          description="Escolha os anúncios direto na sua página do Facebook Marketplace, importe PDFs de Kit de Anúncio ou crie manualmente."
           action={
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
-                disabled={importingPdf}
-                onClick={() => pdfBatchInputRef.current?.click()}
+                disabled={listingSync.running || openingPicker}
+                onClick={() => void handleOpenListingPicker()}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 py-2 text-xs font-medium text-[#0b0b0d] transition hover:bg-white disabled:opacity-40"
+              >
+                <Store className="h-3.5 w-3.5" />
+                {openingPicker ? 'Abrindo...' : 'Selecionar no Facebook'}
+              </button>
+              <button
+                type="button"
+                disabled={importingPdf || listingSync.running}
+                onClick={() => pdfBatchInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#121215] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-white/[0.2] disabled:opacity-40"
               >
                 <FileText className="h-3.5 w-3.5" />
                 Importar PDF
@@ -492,6 +660,7 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
             {state.products.map((prod) => {
               const isSelected = selectedProduct?.id === prod.id;
               const pdfCount = prod.pdfDocuments?.length ?? 0;
+              const hasListingId = Boolean(extractListingId(prod.listingUrlOrId));
               return (
                 <button
                   key={prod.id}
@@ -515,6 +684,14 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                       {prod.listedPrice !== undefined && (
                         <span className="tabular-nums">· R$ {prod.listedPrice}</span>
                       )}
+                      {hasListingId && (
+                        <span
+                          title="Vinculado a um anúncio do Facebook Marketplace"
+                          className="inline-flex items-center gap-0.5 text-emerald-400/80"
+                        >
+                          · <Store className="h-2.5 w-2.5" />
+                        </span>
+                      )}
                       {pdfCount > 0 && (
                         <span className="inline-flex items-center gap-0.5 text-zinc-400">
                           · <FileText className="h-2.5 w-2.5" />
@@ -536,20 +713,48 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                   <h3 className="truncate text-[13px] font-medium text-zinc-100">
                     {selectedProduct.title || 'Editar produto'}
                   </h3>
-                  {selectedProduct.lastStudiedAt && (
+                  {(selectedProduct.lastStudiedAt || selectedProduct.syncedFromMarketplaceAt) && (
                     <p className="mt-0.5 font-mono text-[10px] text-zinc-500 tabular-nums">
-                      Organizado por {selectedProduct.lastStudiedModel ?? 'IA'} às{' '}
-                      {new Date(selectedProduct.lastStudiedAt).toLocaleTimeString('pt-BR', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {selectedProduct.syncedFromMarketplaceAt && (
+                        <>
+                          Sincronizado em{' '}
+                          {new Date(selectedProduct.syncedFromMarketplaceAt).toLocaleString('pt-BR', {
+                            day: '2-digit',
+                            month: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                          {selectedProduct.lastStudiedAt ? ' · ' : ''}
+                        </>
+                      )}
+                      {selectedProduct.lastStudiedAt && (
+                        <>
+                          Organizado por {selectedProduct.lastStudiedModel ?? 'IA'} às{' '}
+                          {new Date(selectedProduct.lastStudiedAt).toLocaleTimeString('pt-BR', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </>
+                      )}
                     </p>
                   )}
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {extractListingId(selectedProduct.listingUrlOrId) && (
+                    <a
+                      href={`https://www.facebook.com/marketplace/item/${extractListingId(selectedProduct.listingUrlOrId)}/`}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Abrir anúncio no Facebook Marketplace"
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-[#18181c] px-2 py-1 text-[11px] text-zinc-300 transition hover:border-white/[0.22] hover:text-white"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      Ver anúncio
+                    </a>
+                  )}
                   <button
                     type="button"
-                    disabled={studyingId !== null || importingPdf || !aiReady}
+                    disabled={studyingId !== null || importingPdf || listingSync.running || !aiReady}
                     title={
                       aiReady
                         ? 'A IA lê a descrição e PDFs anexados e preenche título, keywords, ficha limpa e FAQs'

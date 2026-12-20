@@ -20,9 +20,17 @@ export function notifyReviewNeeded(item: ReviewQueueItem): void {
   });
 }
 
-export function notifyCriticalError(title: string, message: string): void {
+const CRITICAL_NOTIFY_COOLDOWN_MS = 5 * 60_000;
+const lastCriticalNotifyByKey = new Map<string, number>();
+
+export function notifyCriticalError(title: string, message: string, category = 'critical'): void {
   if (!chrome.notifications?.create) return;
-  chrome.notifications.create(`error:${Date.now()}`, {
+  const now = Date.now();
+  const prev = lastCriticalNotifyByKey.get(category) ?? 0;
+  if (now - prev < CRITICAL_NOTIFY_COOLDOWN_MS) return;
+  lastCriticalNotifyByKey.set(category, now);
+
+  chrome.notifications.create(`error:${category}`, {
     type: 'basic',
     iconUrl: chrome.runtime.getURL('icons/icon-128.png'),
     title,

@@ -553,6 +553,44 @@ function resolvePaneThreadId(
   };
 }
 
+export interface PaneHeaderMeta {
+  threadId: string;
+  threadUrl: string;
+  isMarketplace: boolean;
+  marketplaceSignal: string;
+  listingId?: string;
+  listingTitle: string;
+  listingPriceText?: string;
+  buyerName: string;
+}
+
+export function extractPaneHeaderMeta(
+  doc: Document,
+  url: string,
+  chatPane: HTMLElement,
+  composer: HTMLElement | null,
+  overrides?: SelectorOverrides
+): PaneHeaderMeta {
+  const mkt = detectMarketplaceThread(doc, url, overrides, chatPane);
+  const meta = parseHeaderMetadata(doc, chatPane, composer, overrides);
+  const { threadId, threadUrl } = resolvePaneThreadId(
+    doc,
+    url,
+    chatPane,
+    `${meta.buyerName}|${meta.listingId || meta.listingTitle}`
+  );
+  return {
+    threadId,
+    threadUrl,
+    isMarketplace: mkt.isMarketplace,
+    marketplaceSignal: mkt.signal,
+    listingId: meta.listingId,
+    listingTitle: meta.listingTitle,
+    listingPriceText: meta.listingPriceText,
+    buyerName: meta.buyerName,
+  };
+}
+
 function extractSnapshotForPane(
   doc: Document,
   url: string,

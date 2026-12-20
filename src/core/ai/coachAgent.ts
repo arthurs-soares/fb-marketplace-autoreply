@@ -89,7 +89,7 @@ const VALID_MODES = new Set<CoachOperationMode>(['replace', 'append', 'add', 're
 
 export const COACH_OPENROUTER_SCHEMA = {
   name: 'marketplace_coach_response',
-  strict: true,
+  strict: false,
   schema: {
     type: 'object',
     additionalProperties: false,
@@ -115,21 +115,7 @@ export const COACH_OPENROUTER_SCHEMA = {
             exampleBuyer: { type: 'string' },
             exampleSeller: { type: 'string' },
           },
-          required: [
-            'op',
-            'targetField',
-            'mode',
-            'stringValue',
-            'booleanValue',
-            'numberValue',
-            'stringList',
-            'productRef',
-            'faqQuestion',
-            'faqAnswer',
-            'exampleSituation',
-            'exampleBuyer',
-            'exampleSeller',
-          ],
+          required: ['op', 'targetField', 'mode'],
         },
       },
     },
@@ -233,9 +219,9 @@ function summarizeRecentActivity(state: ExtensionStorageState): string {
 }
 
 function buildCoachHistory(messages: CoachChatMessage[]): ConversationTurn[] {
-  return messages.slice(-12).map((m) => {
+  return messages.slice(-10).map((m) => {
     if (m.role === 'user') {
-      return { role: 'user', content: clipText(m.content, 1200) };
+      return { role: 'user', content: clipText(m.content, 900) };
     }
     const changesNote =
       m.appliedChanges && m.appliedChanges.length > 0
@@ -243,7 +229,7 @@ function buildCoachHistory(messages: CoachChatMessage[]): ConversationTurn[] {
         : '';
     return {
       role: 'assistant',
-      content: `${clipText(m.content, 1200)}${changesNote}`,
+      content: `${clipText(m.content, 900)}${changesNote}`,
     };
   });
 }
@@ -252,56 +238,50 @@ export function buildCoachPrompt(state: ExtensionStorageState, userMessage: stri
   const sl = state.styleLearning;
   const profile = sl.profile;
   const hasStyle = hasMeaningfulStyleProfile(profile);
+  const brt = getBrasiliaTimeContext();
 
   const styleJson = profile
-    ? JSON.stringify(
-        {
-          summary: profile.summary,
-          greetings: profile.greetings,
-          closings: profile.closings,
-          vocabularyAndSlang: profile.vocabularyAndSlang,
-          avoidPhrases: profile.avoidPhrases,
-          writingMechanics: profile.writingMechanics,
-          situationalPatterns: profile.situationalPatterns,
-          styleGuidelines: profile.styleGuidelines,
-          fewShotExamples: profile.fewShotExamples.map((e) => ({
-            situation: e.situation,
-            buyerMessage: e.buyerMessage,
-            sellerReply: e.sellerReply,
-          })),
-          customNotes: profile.customNotes,
-        },
-        null,
-        2
-      )
-    : 'null (nenhum perfil de estilo criado ainda — qualquer ajuste de estilo inicializará automaticamente um perfil novo com applyToReplies=true)';
+    ? JSON.stringify({
+        summary: profile.summary,
+        greetings: profile.greetings,
+        closings: profile.closings,
+        vocabularyAndSlang: profile.vocabularyAndSlang,
+        avoidPhrases: profile.avoidPhrases,
+        writingMechanics: profile.writingMechanics,
+        situationalPatterns: profile.situationalPatterns,
+        styleGuidelines: profile.styleGuidelines,
+        fewShotExamples: profile.fewShotExamples.map((e) => ({
+          situation: e.situation,
+          buyerMessage: e.buyerMessage,
+          sellerReply: e.sellerReply,
+        })),
+        customNotes: profile.customNotes,
+      })
+    : 'null (nenhum perfil de estilo ainda — qualquer ajuste inicializa automaticamente com applyToReplies=true)';
 
   const systemPrompt = [
-    'Você é o Assistente de Autoajuste da extensão "Marketplace AutoReply AI" conversando diretamente com o vendedor dono da loja.',
-    'O vendedor conversa com você para:',
-    '- Apontar padrões indesejados ou desejados na forma como a extensão responde compradores e pedir que você ajuste seu comportamento na hora;',
-    '- Alterar regras do Perfil do Vendedor, Estilo & Voz, Automação ou FAQs/descrições de Produtos;',
-    '- Tirar dúvidas sobre como você está configurado agora ou pedir dicas.',
+    'Você é o Assistente de Autoajuste da extensão "Marketplace AutoReply AI" conversando com o vendedor dono da loja.',
+    'Ajude a ajustar Estilo & Voz, Perfil do Vendedor, Regras de Automação e Produtos/FAQs, ou responder dúvidas sobre a configuração atual.',
     '',
     'REGRAS DE COMUNICAÇÃO E EXECUÇÃO:',
-    '1. Responda sempre em português do Brasil (PT-BR), de forma clara, direta, amigável e transparente.',
-    '2. Quando o vendedor pedir qualquer mudança de comportamento, estilo, perfil, regra ou produto, você DEVE emitir as `operations` exatas no JSON para aplicar a alteração imediatamente, e explicar em `reply` exatamente o que mudou.',
-    '3. Quando o vendedor apenas fizer uma pergunta, pedir resumo ou conversar sem pedir alteração, retorne `operations: []`.',
-    '4. PERSISTÊNCIA DE ESTILO: sempre que ajustar um hábito permanente de fala/escrita (ex.: evitar uma palavra, usar saudação específica, mudar formalidade), além de atualizar o campo estruturado (`avoidPhrases`, `greetings`, `styleGuidelines`, `writingMechanics`, etc.), também adicione uma nota curta e objetiva em `customNotes` (`op: "style_update_custom_notes", mode: "append"`) para que futuros re-estudos automáticos nunca sobrescrevam a preferência do vendedor.',
-    '5. NUNCA invente dados factuais de produtos (preço, defeitos, garantia, endereço completo, medidas) que o vendedor não informou.',
-    '6. POLÍTICA SOBRE WHATSAPP E TELEFONE NO CHAT: Passar telefone/WhatsApp em conversa privada de chat do Marketplace é uma prática comum e uma escolha comercial legítima do vendedor (diferente de descrição pública de anúncio). Esta extensão suporta nativamente esse comportamento via `sellerProfile.allowWhatsappInChat` e `sellerProfile.whatsappNumber`. Quando o vendedor pedir para permitir WhatsApp ou enviar o número dele no chat, NUNCA recuse, NÃO dê sermão sobre regras da plataforma e execute imediatamente `profile_set_field` (`allowWhatsappInChat=true`, e `whatsappNumber` caso o vendedor tenha informado o número; se ainda não informou o número, ative `allowWhatsappInChat=true` e pergunte qual número deseja cadastrar).',
+    '1. Responda sempre em PT-BR de forma clara, direta e amigável.',
+    '2. Ao receber pedido de mudança, emita as `operations` exatas no JSON (incluindo apenas os campos necessários de cada operação) e explique em `reply` o que mudou.',
+    '3. Se for apenas pergunta/conversa sem pedido de alteração, retorne `operations: []`.',
+    '4. PERSISTÊNCIA DE ESTILO: ao ajustar um hábito permanente de escrita (evitar palavra, saudação, formalidade), além do campo estruturado, adicione nota curta em `customNotes` (`op: "style_update_custom_notes", mode: "append"`) para futuros re-estudos não sobrescreverem.',
+    '5. NUNCA invente dados factuais de produtos (preço, defeitos, garantia, endereço completo, medidas).',
+    '6. WHATSAPP NO CHAT: passar telefone/WhatsApp no chat privado do Marketplace é escolha legítima do vendedor suportada via `sellerProfile.allowWhatsappInChat` e `whatsappNumber`. Quando pedir para permitir/enviar WhatsApp, NUNCA recuse nem dê sermão: execute `profile_set_field` (`allowWhatsappInChat=true` e `whatsappNumber` se informado; senão ative e pergunte o número).',
     '7. NUNCA tente modificar API keys, tokens OAuth, seletores CSS/DOM ou excluir produtos.',
-    '8. Retorne EXCLUSIVAMENTE um objeto JSON válido com `{ "reply": "...", "operations": [...] }`.',
+    '8. Retorne EXCLUSIVAMENTE JSON válido `{"reply":"...","operations":[...]}`.',
     '',
-    'CATÁLOGO DE OPERAÇÕES SUPORTADAS (`operations[]`):',
+    'CATÁLOGO DE OPERAÇÕES (`operations[]`, omita campos não usados):',
     '- `style_set_summary`: targetField="summary", mode="replace"|"clear", stringValue',
-    '- `style_set_mechanics`: targetField="avgLength" ("very_short"|"short"|"medium") | "capitalization" ("standard"|"relaxed_lowercase"|"mixed") | "punctuationStyle" (string) | "emojiUsage" ("none"|"rare"|"moderate") | "usesShortBursts" (booleanValue) | "favoriteEmojis" (stringList com mode="replace"|"add"|"remove"|"clear")',
-    '- `style_update_list`: targetField="greetings"|"closings"|"vocabularyAndSlang"|"avoidPhrases"|"styleGuidelines", mode="add"|"remove"|"replace"|"clear", stringList (ou stringValue para 1 item)',
+    '- `style_set_mechanics`: targetField="avgLength" ("very_short"|"short"|"medium")|"capitalization" ("standard"|"relaxed_lowercase"|"mixed")|"punctuationStyle"|"emojiUsage" ("none"|"rare"|"moderate")|"usesShortBursts" (booleanValue)|"favoriteEmojis" (stringList, mode="replace"|"add"|"remove"|"clear")',
+    '- `style_update_list`: targetField="greetings"|"closings"|"vocabularyAndSlang"|"avoidPhrases"|"styleGuidelines", mode="add"|"remove"|"replace"|"clear", stringList (ou stringValue)',
     '- `style_set_situation`: targetField="availability"|"negotiation"|"pickupAndLocation"|"delivery"|"scheduling", mode="replace"|"clear", stringValue',
     '- `style_update_custom_notes`: targetField="customNotes", mode="append"|"replace"|"clear", stringValue',
     '- `style_add_example`: targetField="fewShotExamples", mode="add", exampleSituation, exampleBuyer, exampleSeller',
-    '- `style_remove_example`: targetField="fewShotExamples", mode="remove"|"clear", stringValue (trecho ou índice 1-based a remover)',
-    '- `style_set_setting`: targetField="applyToReplies" (booleanValue) | "splitMessagesMode" ("auto_by_style"|"always"|"never") | "autoCaptureEnabled" (booleanValue) | "autoStudyEnabled" (booleanValue), mode="replace"',
+    '- `style_remove_example`: targetField="fewShotExamples", mode="remove"|"clear", stringValue (trecho ou índice 1-based)',
+    '- `style_set_setting`: targetField="applyToReplies" (booleanValue)|"splitMessagesMode" ("auto_by_style"|"always"|"never")|"autoCaptureEnabled" (booleanValue)|"autoStudyEnabled" (booleanValue), mode="replace"',
     '- `profile_set_field`: targetField="sellerName"|"cityAndNeighborhood"|"pickupRules"|"deliveryRules"|"paymentMethods"|"availabilityHours"|"whatsappNumber"|"allowWhatsappInChat" (booleanValue)|"toneOfVoice" ("friendly"|"direct"|"professional")|"allowEmojis" (booleanValue)|"generalRules", mode="replace"|"append"|"clear", stringValue/booleanValue',
     '- `rules_set_field`: targetField="enabled"|"mode" ("draft_only"|"auto_with_triage")|"confidenceThreshold" (0.5..0.95)|"debounceSeconds" (1..90)|"globalCooldownSeconds" (2..300)|"maxAutoRepliesPerThread" (1..15)|"minTypingDelayMs" (200..15000)|"maxTypingDelayMs" (1000..20000)|"pauseOnHumanTakeover"|"humanTakeoverHours" (1..168)|"escalateOnMediaOnly"|"escalateOnExternalLinks"|"escalateOnTradeOffers"|"autoScanUnreadThreads"|"activeHoursEnabled"|"activeHoursStart" ("HH:MM")|"activeHoursEnd" ("HH:MM"), mode="replace"',
     '- `product_set_field`: productRef (id ou parte do título), targetField="title"|"status" ("available"|"reserved"|"sold")|"listedPrice"|"minPrice"|"minPricePolicy" ("never_reveal_auto"|"counter_offer"|"only_if_asked")|"description"|"pickupOverride"|"deliveryOverride"|"matchKeywords" (stringList), mode="replace"|"append"|"add"|"remove"|"clear"',
@@ -309,23 +289,17 @@ export function buildCoachPrompt(state: ExtensionStorageState, userMessage: stri
     '- `product_remove_faq`: productRef, targetField="faqs", mode="remove", faqQuestion (ou stringValue)',
     '',
     '=== ESTADO ATUAL DA EXTENSÃO ===',
-    `Horário atual (Brasília / BRT): ${getBrasiliaTimeContext().formattedDateTime}`,
-    `Provedor conectado: ${state.provider.activeProvider} (${state.provider.activeProvider === 'openrouter' ? state.provider.openrouter.selectedModel : state.provider.gemini.selectedModel})`,
+    `Provedor: ${state.provider.activeProvider} (${state.provider.activeProvider === 'openrouter' ? state.provider.openrouter.selectedModel : state.provider.gemini.selectedModel})`,
+    `sellerProfile: ${JSON.stringify(state.sellerProfile)}`,
+    `styleLearning (ativo=${sl.applyToReplies}, split=${sl.splitMessagesMode}, autoCapture=${sl.autoCaptureEnabled}, autoStudy=${sl.autoStudyEnabled}, perfilSignificativo=${hasStyle}): ${styleJson}`,
+    `rules: ${JSON.stringify(state.rules)}`,
     '',
-    '--- Perfil Global do Vendedor (`sellerProfile`) ---',
-    JSON.stringify(state.sellerProfile, null, 2),
-    '',
-    `--- Estilo & Voz (\`styleLearning\`, ativo=${sl.applyToReplies}, splitMessagesMode=${sl.splitMessagesMode}, autoCapture=${sl.autoCaptureEnabled}, autoStudy=${sl.autoStudyEnabled}, perfilSignificativo=${hasStyle}) ---`,
-    styleJson,
-    '',
-    '--- Regras de Automação (`rules`) ---',
-    JSON.stringify(state.rules, null, 2),
-    '',
-    '--- Produtos Cadastrados (`products`) ---',
+    '--- Produtos Cadastrados ---',
     summarizeProductsForPrompt(state.products),
     '',
-    '--- Contexto Recente de Mensagens ---',
+    '--- Contexto Recente ---',
     summarizeRecentActivity(state),
+    `Período BRT: ${brt.periodGreeting} (${brt.formattedDateTime.split(' às ')[0]})`,
   ].join('\n');
 
   return {

@@ -1,11 +1,13 @@
 import type {
   AIReplyDecision,
   AutomationRules,
+  ChatMessage,
   GuardResult,
   MessageIntent,
   ProductItem,
   SplitMessagesMode,
 } from '../shared/types';
+import { getBrasiliaTimeContext, hasSellerRepliedBefore } from './ai/promptBuilder';
 
 export interface GuardInput {
   decision: AIReplyDecision;
@@ -16,9 +18,210 @@ export interface GuardInput {
   threadAutoReplyCount: number;
   splitMessagesMode?: SplitMessagesMode;
   allowWhatsappInChat?: boolean;
+  messages?: ChatMessage[];
+  buyerName?: string;
+  now?: number;
 }
 
 const MAX_BUBBLES = 3;
+
+const EMOJI_RUN_PATTERN = String.raw`(?:[\p{Extended_Pictographic}\uFE0F\u200D]+\s*)*`;
+const GREETING_SEP_PATTERN = String.raw`(?:\s*[,!.…;:\-–—]+\s*|\s+)`;
+const OPTIONAL_PUNCT_PATTERN = String.raw`\s*[,!.…;:\-–—]*\s*`;
+
+const TIME_GREETING_LEAD_REGEX = new RegExp(
+  String.raw`^((?:(?:ol[aá]|oi+|opa+)\s*[,!.…;:\-–—]*\s+${EMOJI_RUN_PATTERN})?)(bom\s+dia|boa\s+tarde|boa\s+noite)(?!\s+(?:para|pra|de|dos?|das?|em)\b)(?=$|[\s,!.…;:\-–—])`,
+  'iu'
+);
+
+const CASUAL_GREETING_LEAD_REGEX = new RegExp(
+  String.raw`^(?:ol[aá]|oi+|opa+|e\s*a[ií]|eai+|eae+|salve|bom\s+dia|boa\s+tarde|boa\s+noite)(?!\s+(?:para|pra|de|dos?|das?|em)\b)(?:${GREETING_SEP_PATTERN}|$)${EMOJI_RUN_PATTERN}`,
+  'iu'
+);
+
+const FALA_GREETING_LEAD_REGEX = new RegExp(
+  String.raw`^fala\s*[,!.…;:\-–—]+\s*${EMOJI_RUN_PATTERN}`,
+  'iu'
+);
+
+const HOW_ARE_YOU_LEAD_REGEX = new RegExp(
+  String.raw`^(?:tudo\s+(?:bem|bom|certo|tranquilo)|td\s+(?:bem|bom))\s*\?\s*${EMOJI_RUN_PATTERN}`,
+  'iu'
+);
+
+const HOW_ARE_YOU_AFTER_GREETING_REGEX = new RegExp(
+  String.raw`^(?:tudo\s+(?:bem|bom|certo|tranquilo)|td\s+(?:bem|bom))\s*[,!.…;:\-–—?]*\s*${EMOJI_RUN_PATTERN}`,
+  'iu'
+);
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function getBuyerFirstName(buyerName?: string): string | null {
+  if (!buyerName) return null;
+  const first = buyerName.trim().split(/\s+/)[0] ?? '';
+  const cleaned = first.replace(/[^A-Za-zÀ-ÿ]/g, '');
+  if (cleaned.length < 2) return null;
+  const lower = cleaned.toLowerCase();
+  if (
+    lower === 'comprador' ||
+    lower === 'cliente' ||
+    lower === 'usuario' ||
+    lower === 'usuário'
+  ) {
+    return null;
+  }
+  return cleaned;
+}
+
+function consumeLeadingBuyerName(text: string, firstName: string | null): string | null {
+  if (!firstName) return null;
+  const rx = new RegExp(
+    String.raw`^${escapeRegExp(firstName)}(?:${OPTIONAL_PUNCT_PATTERN}|$)${EMOJI_RUN_PATTERN}`,
+    'iu'
+  );
+  const match = text.match(rx);
+  if (!match) return null;
+  const matched = match[0];
+  const remainder = text.slice(matched.length);
+  if (
+    /[,!.…;:\-–—?]/.test(matched) ||
+    remainder.length === 0 ||
+    /^(?:tudo|td)\b/i.test(remainder)
+  ) {
+    return remainder;
+  }
+  return null;
+}
+
+function applyGreetingCase(matched: string, target: string): string {
+  const letters = matched.replace(/[^A-Za-zÀ-ÿ]/g, '');
+  if (letters && letters === letters.toUpperCase()) {
+    return target.toUpperCase();
+  }
+  if (matched[0] && matched[0] === matched[0].toLowerCase()) {
+    return target.toLowerCase();
+  }
+  return target;
+}
+
+function matchInitialCase(original: string, stripped: string): string {
+  if (!stripped) return stripped;
+  const origFirstLetter = original.match(/[A-Za-zÀ-ÿ]/);
+  if (!origFirstLetter) return stripped;
+  const shouldCapitalize = origFirstLetter[0] === origFirstLetter[0].toUpperCase();
+  if (!shouldCapitalize) return stripped;
+  const firstChar = stripped[0];
+  if (firstChar >= 'a' && firstChar <= 'z') {
+    return firstChar.toUpperCase() + stripped.slice(1);
+  }
+  if (/^[à-öø-ÿ]$/.test(firstChar)) {
+    return firstChar.toUpperCase() + stripped.slice(1);
+  }
+  return stripped;
+}
+
+export function stripLeadingGreetingFromText(text: string, buyerName?: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+
+  const firstName = getBuyerFirstName(buyerName);
+  let rest = trimmed;
+  let strippedGreeting = false;
+
+  for (let i = 0; i < 4 && rest.length > 0; i++) {
+    const casualMatch = rest.match(CASUAL_GREETING_LEAD_REGEX);
+    if (casualMatch) {
+      rest = rest.slice(casualMatch[0].length);
+      strippedGreeting = true;
+      continue;
+    }
+
+    const falaMatch = rest.match(FALA_GREETING_LEAD_REGEX);
+    if (falaMatch) {
+      rest = rest.slice(falaMatch[0].length);
+      strippedGreeting = true;
+      continue;
+    }
+
+    if (strippedGreeting) {
+      const afterName = consumeLeadingBuyerName(rest, firstName);
+      if (afterName !== null) {
+        rest = afterName;
+        continue;
+      }
+
+      const howAreYouAfter = rest.match(HOW_ARE_YOU_AFTER_GREETING_REGEX);
+      if (howAreYouAfter) {
+        rest = rest.slice(howAreYouAfter[0].length);
+        continue;
+      }
+    } else {
+      const howAreYouLead = rest.match(HOW_ARE_YOU_LEAD_REGEX);
+      if (howAreYouLead) {
+        rest = rest.slice(howAreYouLead[0].length);
+        strippedGreeting = true;
+        continue;
+      }
+    }
+
+    break;
+  }
+
+  if (!strippedGreeting) return trimmed;
+
+  const cleaned = rest.replace(/^[\s,!.…;:\-–—]+/, '').trim();
+  if (!cleaned) return '';
+  return matchInitialCase(trimmed, cleaned);
+}
+
+function fixWrongTimeGreetingOnFirstReply(
+  text: string,
+  expectedGreeting: 'Bom dia' | 'Boa tarde' | 'Boa noite'
+): string {
+  const trimmed = text.trim();
+  const match = trimmed.match(TIME_GREETING_LEAD_REGEX);
+  if (!match) return trimmed;
+  const prefix = match[1] ?? '';
+  const timeGreeting = match[2];
+  const matchedNorm = timeGreeting.toLowerCase().replace(/\s+/g, ' ').trim();
+  const expectedNorm = expectedGreeting.toLowerCase();
+  if (matchedNorm === expectedNorm) return trimmed;
+  const replacement = applyGreetingCase(timeGreeting, expectedGreeting);
+  return prefix + replacement + trimmed.slice(prefix.length + timeGreeting.length);
+}
+
+export function sanitizeGreetingMessages(params: {
+  replyMessages: string[];
+  sellerAlreadyReplied: boolean;
+  buyerName?: string;
+  now?: number;
+}): string[] {
+  const original = params.replyMessages.map((m) => m.trim()).filter(Boolean);
+  if (original.length === 0) return [];
+
+  if (!params.sellerAlreadyReplied) {
+    const brt = getBrasiliaTimeContext(params.now);
+    const updatedFirst = fixWrongTimeGreetingOnFirstReply(original[0], brt.periodGreeting);
+    if (updatedFirst === original[0]) return original;
+    return [updatedFirst, ...original.slice(1)];
+  }
+
+  const remaining = [...original];
+  while (remaining.length > 0) {
+    const stripped = stripLeadingGreetingFromText(remaining[0], params.buyerName);
+    if (stripped.length === 0) {
+      remaining.shift();
+      continue;
+    }
+    remaining[0] = stripped;
+    break;
+  }
+
+  // Fallback de segurança: se a resposta era apenas uma saudação, preserva o texto original
+  return remaining.length > 0 ? remaining : original;
+}
 
 export function resolveReplyMessages(
   decision: Pick<AIReplyDecision, 'replyText' | 'replyMessages'>,
@@ -84,6 +287,81 @@ function replyLeaksMinPrice(replyText: string, minPrice: number): boolean {
   return replyText.includes(plain) || replyText.includes(brFormatted);
 }
 
+export interface PreAiGuardInput {
+  rules: AutomationRules;
+  lastBuyerMessage: string;
+  lastBuyerHasOnlyMedia: boolean;
+  threadAutoReplyCount: number;
+  allowWhatsappInChat?: boolean;
+}
+
+export interface PreAiGuardResult {
+  finalAction: 'escalate';
+  reason: string;
+  intent: MessageIntent;
+  guardCode: NonNullable<GuardResult['guardCode']>;
+}
+
+/**
+ * Pré-triagem determinística antes de consultar a IA.
+ * Economiza 100% dos tokens em casos que sempre seriam escalados pelo decisionGuard.
+ */
+export function evaluatePreAiGuard(input: PreAiGuardInput): PreAiGuardResult | null {
+  const {
+    rules,
+    lastBuyerMessage,
+    lastBuyerHasOnlyMedia,
+    threadAutoReplyCount,
+    allowWhatsappInChat = false,
+  } = input;
+
+  if (lastBuyerHasOnlyMedia && rules.escalateOnMediaOnly) {
+    return {
+      finalAction: 'escalate',
+      reason: 'Comprador enviou apenas mídia (áudio, imagem ou figurinha) sem texto legível.',
+      intent: 'other',
+      guardCode: 'MEDIA_ONLY',
+    };
+  }
+
+  const isScamOrUrl =
+    SCAM_OR_PHISHING_REGEX.test(lastBuyerMessage) ||
+    (rules.escalateOnExternalLinks && EXTERNAL_URL_REGEX.test(lastBuyerMessage));
+  if (isScamOrUrl) {
+    return {
+      finalAction: 'escalate',
+      reason: 'Detectado link externo suspeito ou possível golpe.',
+      intent: 'scam_or_spam',
+      guardCode: 'EXTERNAL_LINK_OR_RISK',
+    };
+  }
+
+  const isBlockedWhatsappRequest =
+    rules.escalateOnExternalLinks &&
+    !allowWhatsappInChat &&
+    WHATSAPP_CHAT_REGEX.test(lastBuyerMessage);
+  if (isBlockedWhatsappRequest) {
+    return {
+      finalAction: 'escalate',
+      reason:
+        'Comprador pediu WhatsApp/telefone (ativar "Permitir WhatsApp no chat" no Perfil para responder automático).',
+      intent: 'other',
+      guardCode: 'EXTERNAL_LINK_OR_RISK',
+    };
+  }
+
+  if (threadAutoReplyCount >= rules.maxAutoRepliesPerThread) {
+    return {
+      finalAction: 'escalate',
+      reason: `Limite de ${rules.maxAutoRepliesPerThread} respostas automáticas atingido nesta conversa.`,
+      intent: 'other',
+      guardCode: 'MAX_TURNS_REACHED',
+    };
+  }
+
+  return null;
+}
+
 export function evaluateDecisionGuard(input: GuardInput): GuardResult {
   const {
     decision,
@@ -94,11 +372,28 @@ export function evaluateDecisionGuard(input: GuardInput): GuardResult {
     threadAutoReplyCount,
     splitMessagesMode = 'auto_by_style',
     allowWhatsappInChat = false,
+    messages = [],
+    buyerName,
+    now,
   } = input;
 
-  const replyMessages = resolveReplyMessages(decision, splitMessagesMode);
+  const rawReplyMessages = resolveReplyMessages(decision, splitMessagesMode);
+  const sellerAlreadyReplied = hasSellerRepliedBefore(messages, threadAutoReplyCount);
+  const replyMessages =
+    decision.action === 'ignore'
+      ? []
+      : sanitizeGreetingMessages({
+          replyMessages: rawReplyMessages,
+          sellerAlreadyReplied,
+          buyerName,
+          now,
+        });
   const resolvedReplyText =
-    replyMessages.length > 0 ? replyMessages.join('\n') : decision.replyText?.trim() || null;
+    replyMessages.length > 0
+      ? replyMessages.join('\n')
+      : decision.action === 'ignore'
+        ? null
+        : decision.replyText?.trim() || null;
 
   // 1. Mídia sem texto (áudio, foto, figurinha) -> revisão humana
   if (lastBuyerHasOnlyMedia && rules.escalateOnMediaOnly) {

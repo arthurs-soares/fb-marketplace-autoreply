@@ -1,0 +1,142 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createDefaultState } from '../shared/defaults';
+import {
+  exportBackupJson,
+  loadState,
+  parseBackupJson,
+  updateState,
+} from '../shared/storage';
+
+function createChromeStorageMock() {
+  const store: Record<string, unknown> = {};
+  return {
+    store,
+    chromeMock: {
+      storage: {
+        local: {
+          get: async (key: string) => ({ [key]: store[key] }),
+          set: async (items: Record<string, unknown>) => {
+            Object.assign(store, items);
+          },
+        },
+        onChanged: {
+          addListener: () => undefined,
+          removeListener: () => undefined,
+        },
+      },
+    },
+  };
+}
+
+describe('storage (chrome.storage.local, backup e sanitização)', () => {
+  const originalChrome = (globalThis as { chrome?: unknown }).chrome;
+
+  beforeEach(() => {
+    const { chromeMock } = createChromeStorageMock();
+    (globalThis as { chrome?: unknown }).chrome = chromeMock;
+  });
+
+  afterEach(() => {
+    (globalThis as { chrome?: unknown }).chrome = originalChrome;
+  });
+
+  it('carrega estado padrão e serializa chamadas concorrentes de updateState sem perder escritas', async () => {
+    const initial = await loadState();
+    expect(initial.uiTheme).toBe('dark');
+    expect(initial.products).toEqual([]);
+
+    await Promise.all([
+      updateState((draft) => {
+        draft.uiTheme = 'light';
+      }),
+      updateState((draft) => {
+        draft.sellerProfile.sellerName = 'Arthur';
+      }),
+      updateState((draft) => {
+        draft.watchdog.sentTodayCount += 1;
+      }),
+      updateState((draft) => {
+        draft.watchdog.sentTodayCount += 1;
+      }),
+    ]);
+
+    const finalState = await loadState();
+    expect(finalState.uiTheme).toBe('light');
+    expect(finalState.sellerProfile.sellerName).toBe('Arthur');
+    expect(finalState.watchdog.sentTodayCount).toBe(2);
+  });
+
+  it('omite segredos no backup quando includeSecrets=false e preserva quando true', () => {
+    const state = createDefaultState();
+    state.provider.openrouter.apiKey = 'sk-or-secret';
+    state.provider.gemini.apiKey = 'AIzaSecret';
+    state.discordWebhook.webhookUrl = 'https://discord.com/api/webhooks/123456789012345678/token';
+
+    const safeJson = exportBackupJson(state, false);
+    expect(safeJson).not.toContain('sk-or-secret');
+    expect(safeJson).not.toContain('AIzaSecret');
+    expect(safeJson).not.toContain('webhooks/123456789012345678');
+
+    const fullJson = exportBackupJson(state, true);
+    expect(fullJson).toContain('sk-or-secret');
+    expect(fullJson).toContain('webhooks/123456789012345678');
+  });
+
+  it('sanitiza URLs inválidas e limites de regras ao importar backup JSON', () => {
+    const current = createDefaultState();
+    current.discordWebhook.webhookUrl = 'https://discord.com/api/webhooks/111111111111111111/good';
+
+    const maliciousBackup = JSON.stringify({
+      uiTheme: 'system',
+      rules: {
+        confidenceThreshold: 5,
+        debounceSeconds: 0,
+      },
+      discordWebhook: {
+        enabled: true,
+        webhookUrl: 'http://evil.example.com/steal',
+      },
+      products: [
+        {
+          id: 'p1',
+          title: 'Produto Teste',
+          listingUrlOrId: 'javascript:alert(1)',
+          matchKeywords: ['teste'],
+          status: 'available',
+          minPricePolicy: 'never_reveal_auto',
+          description: 'desc',
+          pickupOverride: '',
+          deliveryOverride: '',
+          faqs: [],
+          updatedAt: Date.now(),
+        },
+        {
+          id: 'p2',
+          title: 'Produto Válido',
+          listingUrlOrId: 'https://www.facebook.com/marketplace/item/123456789012/',
+          matchKeywords: ['valido'],
+          status: 'available',
+          minPricePolicy: 'never_reveal_auto',
+          description: 'desc',
+          pickupOverride: '',
+          deliveryOverride: '',
+          faqs: [],
+          updatedAt: Date.now(),
+        },
+      ],
+    });
+
+    const imported = parseBackupJson(maliciousBackup, current);
+    expect(imported.uiTheme).toBe('system');
+    expect(imported.rules.confidenceThreshold).toBe(0.99);
+    expect(imported.rules.debounceSeconds).toBe(1);
+    // Mantém a URL válida anterior em vez de sobrescrever com URL inválida
+    expect(imported.discordWebhook.webhookUrl).toBe(
+      'https://discord.com/api/webhooks/111111111111111111/good'
+    );
+    expect(imported.products[0].listingUrlOrId).toBe('');
+    expect(imported.products[1].listingUrlOrId).toBe(
+      'https://www.facebook.com/marketplace/item/123456789012/'
+    );
+  });
+});

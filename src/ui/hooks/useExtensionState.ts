@@ -2,7 +2,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createDefaultState } from '../../shared/defaults';
 import type { ExtensionMessage, MessageResponse } from '../../shared/messages';
 import { loadState, subscribeState, updateState } from '../../shared/storage';
-import type { ExtensionStorageState } from '../../shared/types';
+import type { ExtensionStorageState, UiTheme } from '../../shared/types';
+
+function applyResolvedTheme(theme: UiTheme): void {
+  if (typeof document === 'undefined') return;
+  const resolved =
+    theme === 'system'
+      ? typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-color-scheme: light)').matches
+        ? 'light'
+        : 'dark'
+      : theme;
+  document.documentElement.dataset.theme = resolved;
+}
 
 export async function sendRuntimeMessage<T = unknown>(
   message: ExtensionMessage
@@ -56,6 +68,16 @@ export function useExtensionState() {
       unsub();
     };
   }, []);
+
+  useEffect(() => {
+    const theme = state.uiTheme ?? 'dark';
+    applyResolvedTheme(theme);
+    if (theme !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    const onChange = () => applyResolvedTheme('system');
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [state.uiTheme]);
 
   const mutate = useCallback(
     async (updater: (draft: ExtensionStorageState) => ExtensionStorageState | void) => {

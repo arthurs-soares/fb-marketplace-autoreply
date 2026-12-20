@@ -3,6 +3,7 @@ export type OperationMode = 'draft_only' | 'auto_with_triage';
 export type MinPricePolicy = 'never_reveal_auto' | 'counter_offer' | 'only_if_asked';
 export type ProductStatus = 'available' | 'reserved' | 'sold';
 export type ToneOfVoice = 'friendly' | 'direct' | 'professional';
+export type UiTheme = 'system' | 'dark' | 'light';
 
 export type MessageIntent =
   | 'availability'
@@ -103,6 +104,9 @@ export interface ProductItem {
   faqs: ProductFAQ[];
   pdfDocuments?: ProductPdfDoc[];
   aiPendingItems?: string[];
+  listingCondition?: string;
+  syncedFromMarketplaceAt?: number;
+  syncedListingHash?: string;
   lastStudiedAt?: number;
   lastStudiedModel?: string;
   updatedAt: number;
@@ -242,6 +246,10 @@ export interface ThreadState {
   lastExtensionSentHash?: string;
   lastExtensionSentText?: string;
   humanPausedUntil?: number;
+  aiDisabled?: boolean;
+  buyerName?: string;
+  listingTitle?: string;
+  threadUrl?: string;
   lastUpdatedAt: number;
 }
 
@@ -338,6 +346,38 @@ export interface StyleScanStatus {
   lastError?: string | null;
 }
 
+export type ListingSyncPhase =
+  | 'idle'
+  | 'opening_tab'
+  | 'discovering'
+  | 'fetching_details'
+  | 'studying_ai'
+  | 'completed'
+  | 'cancelled'
+  | 'error';
+
+export interface ListingSyncStatus {
+  running: boolean;
+  phase: ListingSyncPhase;
+  discoveredCount: number;
+  processedCount: number;
+  totalToProcess: number;
+  createdCount: number;
+  updatedCount: number;
+  unchangedCount: number;
+  skippedSoldCount: number;
+  skippedDraftCount: number;
+  studiedCount: number;
+  studyTotal: number;
+  failedCount: number;
+  currentListingTitle?: string;
+  includeSold: boolean;
+  autoStudyWithAI: boolean;
+  startedAt?: number;
+  lastFinishedAt?: number;
+  lastError?: string | null;
+}
+
 export type SplitMessagesMode = 'auto_by_style' | 'always' | 'never';
 
 export interface StyleLearningState {
@@ -413,10 +453,12 @@ export interface DiscordWebhookConfig {
 
 export interface ExtensionStorageState {
   schemaVersion: number;
+  uiTheme: UiTheme;
   provider: ProviderConfig;
   sellerProfile: SellerProfile;
   styleLearning: StyleLearningState;
   coachChat: CoachChatState;
+  listingSync: ListingSyncStatus;
   products: ProductItem[];
   rules: AutomationRules;
   discordWebhook: DiscordWebhookConfig;

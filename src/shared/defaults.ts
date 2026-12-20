@@ -3,6 +3,7 @@ import type {
   CoachChatState,
   DiscordWebhookConfig,
   ExtensionStorageState,
+  ListingSyncStatus,
   ProviderConfig,
   SellerProfile,
   SellerStyleProfile,
@@ -97,6 +98,25 @@ export const DEFAULT_STYLE_SCAN_STATUS: StyleScanStatus = {
   lastError: null,
 };
 
+export const DEFAULT_LISTING_SYNC_STATUS: ListingSyncStatus = {
+  running: false,
+  phase: 'idle',
+  discoveredCount: 0,
+  processedCount: 0,
+  totalToProcess: 0,
+  createdCount: 0,
+  updatedCount: 0,
+  unchangedCount: 0,
+  skippedSoldCount: 0,
+  skippedDraftCount: 0,
+  studiedCount: 0,
+  studyTotal: 0,
+  failedCount: 0,
+  includeSold: false,
+  autoStudyWithAI: true,
+  lastError: null,
+};
+
 export const DEFAULT_STYLE_LEARNING_STATE: StyleLearningState = {
   applyToReplies: true,
   splitMessagesMode: 'auto_by_style',
@@ -158,10 +178,12 @@ export const DEFAULT_WATCHDOG_STATUS: WatchdogStatus = {
 export function createDefaultState(): ExtensionStorageState {
   return {
     schemaVersion: SCHEMA_VERSION,
+    uiTheme: 'dark',
     provider: structuredClone(DEFAULT_PROVIDER_CONFIG),
     sellerProfile: structuredClone(DEFAULT_SELLER_PROFILE),
     styleLearning: structuredClone(DEFAULT_STYLE_LEARNING_STATE),
     coachChat: structuredClone(DEFAULT_COACH_CHAT_STATE),
+    listingSync: structuredClone(DEFAULT_LISTING_SYNC_STATUS),
     products: [],
     rules: structuredClone(DEFAULT_AUTOMATION_RULES),
     discordWebhook: structuredClone(DEFAULT_DISCORD_WEBHOOK_CONFIG),

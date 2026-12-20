@@ -1,17 +1,19 @@
 import { DEFAULT_AUTOMATION_RULES, DEFAULT_STYLE_LEARNING_STATE } from '../shared/defaults';
 import type { ExtensionMessage, MessageResponse } from '../shared/messages';
 import { loadState, subscribeState } from '../shared/storage';
-import type { AutomationRules, SelectorOverrides } from '../shared/types';
+import type { AutomationRules, SelectorOverrides, ThreadState } from '../shared/types';
 import { InboxStyleScanner } from './inboxStyleScanner';
 import { sendMessageInActiveThread } from './lexicalSender';
 import { detectMarketplaceThread } from './marketplaceGuard';
 import { MarketplaceQueueRunner } from './queueRunner';
 import { buildSelectorDiagnostics } from './selectors';
 import { extractAllThreadSnapshots, extractThreadSnapshot } from './threadParser';
+import { ThreadToggleOverlay } from './threadToggleOverlay';
 
 let currentRules: AutomationRules = structuredClone(DEFAULT_AUTOMATION_RULES);
 let currentOverrides: SelectorOverrides = {};
 let currentAutoCaptureStyle: boolean = DEFAULT_STYLE_LEARNING_STATE.autoCaptureEnabled;
+let currentThreadStates: Record<string, ThreadState> = {};
 
 const CLEANUP_KEY = '__fbMarketplaceAutoReplyCleanup__';
 
@@ -63,6 +65,7 @@ function initContentScript(): void {
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    threadToggleOverlay.stop();
     styleScanner.stop();
     runner.stop();
     if (heartbeatTimer !== null) {
@@ -89,6 +92,7 @@ function initContentScript(): void {
       rules: currentRules,
       overrides: currentOverrides,
       autoCaptureStyle: currentAutoCaptureStyle,
+      threadStates: currentThreadStates,
     }),
     isContextValid: () => !disposed && isExtensionContextValid(),
     isStyleScanRunning: () => styleScanner.isRunning(),
@@ -129,6 +133,53 @@ function initContentScript(): void {
     },
   });
 
+  const threadToggleOverlay = new ThreadToggleOverlay({
+    getOverrides: () => currentOverrides,
+    getThreadStates: () => currentThreadStates,
+    isGlobalEnabled: () => currentRules.enabled,
+    isContextValid: () => !disposed && isExtensionContextValid(),
+    onToggleThread: (meta, nextEnabled) => {
+      // Atualização otimista local antes da resposta do Service Worker
+      const existing = currentThreadStates[meta.threadId];
+      currentThreadStates = {
+        ...currentThreadStates,
+        [meta.threadId]: {
+          threadId: meta.threadId,
+          autoReplyCount: nextEnabled ? 0 : existing?.autoReplyCount ?? 0,
+          lastAutoReplyAt: existing?.lastAutoReplyAt,
+          lastExtensionSentHash: existing?.lastExtensionSentHash,
+          lastExtensionSentText: existing?.lastExtensionSentText,
+          humanPausedUntil: nextEnabled ? undefined : existing?.humanPausedUntil,
+          aiDisabled: !nextEnabled,
+          buyerName: meta.buyerName,
+          listingTitle: meta.listingTitle,
+          threadUrl: meta.threadUrl,
+          lastUpdatedAt: Date.now(),
+        },
+      };
+      if (!nextEnabled) {
+        runner.cancelThread(meta.threadId);
+      }
+      safeSendMessage(
+        {
+          type: 'SET_THREAD_AI_ENABLED',
+          payload: {
+            threadId: meta.threadId,
+            enabled: nextEnabled,
+            buyerName: meta.buyerName,
+            listingTitle: meta.listingTitle,
+            threadUrl: meta.threadUrl,
+          },
+        },
+        dispose
+      );
+      threadToggleOverlay.refresh();
+      if (nextEnabled && currentRules.enabled) {
+        runner.triggerScanNow(false);
+      }
+    },
+  });
+
   const sendHeartbeat = () => {
     if (disposed || !isExtensionContextValid()) {
       dispose();
@@ -158,10 +209,11 @@ function initContentScript(): void {
 
   const onRuntimeMessage = (
     message: ExtensionMessage,
-    _sender: chrome.runtime.MessageSender,
+    sender: chrome.runtime.MessageSender,
     sendResponse: (resp: MessageResponse) => void
   ): boolean => {
     if (disposed || !message || typeof message !== 'object') return false;
+    if (sender.id && chrome.runtime?.id && sender.id !== chrome.runtime.id) return false;
 
     try {
       if (message.type === 'PING_CONTENT') {
@@ -336,6 +388,8 @@ function initContentScript(): void {
       currentRules = nextState.rules;
       currentOverrides = nextState.selectorOverrides;
       currentAutoCaptureStyle = nextState.styleLearning.autoCaptureEnabled;
+      currentThreadStates = nextState.threadStates;
+      threadToggleOverlay.refresh();
       if (currentRules.enabled || currentAutoCaptureStyle) {
         runner.triggerScanNow(false);
       }
@@ -346,6 +400,7 @@ function initContentScript(): void {
   }
 
   runner.start();
+  threadToggleOverlay.start();
 
   try {
     loadState()
@@ -354,6 +409,8 @@ function initContentScript(): void {
         currentRules = state.rules;
         currentOverrides = state.selectorOverrides;
         currentAutoCaptureStyle = state.styleLearning.autoCaptureEnabled;
+        currentThreadStates = state.threadStates;
+        threadToggleOverlay.refresh();
         sendHeartbeat();
         safeSendMessage(
           {

@@ -76,11 +76,11 @@ function tryRecoverTruncatedJson(candidate: string): Record<string, unknown> | n
   const intentMatch = candidate.match(/"intent"\s*:\s*"([a-z_]+)"/i);
   const replyNullMatch = candidate.match(/"replyText"\s*:\s*null/i);
   const replyStrMatch = candidate.match(/"replyText"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/);
-  const replyMsgsMatch = candidate.match(/"replyMessages"\s*:\s*\[([^\]]*)\]/);
+  const replyMsgsMatch = candidate.match(/"replyMessages"\s*:\s*\[([\s\S]*?)(?:\]|$)/);
   const reasonMatch = candidate.match(/"reason"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/);
 
   const recoveredMessages = replyMsgsMatch
-    ? Array.from(replyMsgsMatch[1].matchAll(/"((?:[^"\\]|\\.)+)"/g))
+    ? Array.from(replyMsgsMatch[1].matchAll(/"((?:[^"\\]|\\.)+)(?:"|$)/g))
         .map((m) => unescapePartialJsonString(m[1]))
         .filter(Boolean)
     : [];
