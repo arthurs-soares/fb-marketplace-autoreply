@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Marketplace AutoReply AI",
   "short_name": "AutoReply AI",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minimum_chrome_version": "116",
   "description": "Auto-reply inteligente com OpenRouter ou Google Gemini API para mensagens do Facebook Marketplace, com triagem para revisão humana.",
   "icons": {
@@ -58,7 +58,9 @@
         "https://www.facebook.com/marketplace/inbox*",
         "https://www.facebook.com/messages/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ]
