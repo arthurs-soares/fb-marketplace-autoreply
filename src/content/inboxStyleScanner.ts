@@ -1,12 +1,17 @@
+import { DS_FONT_FAMILY, DS_TOKENS } from '../shared/designTokens';
 import { fastStableHash } from '../shared/hash';
 import type { SelectorOverrides, StyleScanStatus, ThreadSnapshot } from '../shared/types';
+import { detectActiveInboxTab } from './marketplaceGuard';
 import {
+  detectDarkSurface,
+  dispatchPointerAndClick,
   findActiveChatPane,
   findCloseChatButton,
   findMessageContainer,
   findThreadItems,
   findThreadListContainer,
   queryFirstByKey,
+  simulateThreadClick,
 } from './selectors';
 import { extractThreadSnapshot } from './threadParser';
 
@@ -40,68 +45,6 @@ function getItemStableKey(item: HTMLElement): string {
   if (href) return `href:${href}`;
   const text = (item.textContent ?? '').replace(/\s+/g, ' ').trim();
   return `txt:${text.slice(0, 110).toLowerCase()}`;
-}
-
-function resolveClickTarget(item: HTMLElement): HTMLElement {
-  const tag = item.tagName.toLowerCase();
-  const role = (item.getAttribute('role') ?? '').toLowerCase();
-  if (tag === 'a' || role === 'button' || role === 'link' || item.getAttribute('tabindex') === '0') {
-    return item;
-  }
-
-  const innerClickable = Array.from(
-    item.querySelectorAll<HTMLElement>('a[href], [role="link"], [role="button"], div[tabindex="0"]')
-  ).find((child) => {
-    const rect = typeof child.getBoundingClientRect === 'function' ? child.getBoundingClientRect() : null;
-    if (!rect || (rect.width === 0 && rect.height === 0)) return true;
-    return rect.width >= 120 && rect.height >= 36;
-  });
-
-  return innerClickable ?? item;
-}
-
-function dispatchPointerAndClick(target: HTMLElement): void {
-  const mouseInit: MouseEventInit = {
-    bubbles: true,
-    cancelable: true,
-    view: window,
-    button: 0,
-    buttons: 1,
-  };
-
-  try {
-    if (typeof PointerEvent !== 'undefined') {
-      target.dispatchEvent(new PointerEvent('pointerdown', { ...mouseInit, pointerType: 'mouse' }));
-    }
-  } catch {
-    // ignora se PointerEvent não estiver disponível
-  }
-  target.dispatchEvent(new MouseEvent('mousedown', mouseInit));
-  try {
-    if (typeof PointerEvent !== 'undefined') {
-      target.dispatchEvent(
-        new PointerEvent('pointerup', { ...mouseInit, buttons: 0, pointerType: 'mouse' })
-      );
-    }
-  } catch {
-    // ignora
-  }
-  target.dispatchEvent(new MouseEvent('mouseup', { ...mouseInit, buttons: 0 }));
-  target.click();
-}
-
-function simulateThreadClick(item: HTMLElement): void {
-  const target = resolveClickTarget(item);
-  try {
-    target.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior });
-  } catch {
-    try {
-      target.scrollIntoView({ block: 'nearest' });
-    } catch {
-      // ignora
-    }
-  }
-  dispatchPointerAndClick(target);
 }
 
 /**
@@ -187,18 +130,13 @@ export class InboxStyleScanner {
     if (typeof document === 'undefined' || !document.body) return;
     this.unmountOverlay();
 
-    let isDark = false;
-    if (typeof window !== 'undefined' && window.getComputedStyle) {
-      const bg = window.getComputedStyle(document.body).backgroundColor;
-      const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
-      if (m && (m[4] === undefined || Number(m[4]) >= 0.2)) {
-        const lum = (0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3])) / 255;
-        isDark = lum < 0.5;
-      }
-    }
+    const isDark = detectDarkSurface([document.body], false);
+    const palette = isDark ? DS_TOKENS.dark : DS_TOKENS.light;
 
     const root = document.createElement('div');
     root.setAttribute('data-fb-autoreply-style-overlay', '1');
+    root.setAttribute('role', 'status');
+    root.setAttribute('aria-live', 'polite');
     Object.assign(root.style, {
       position: 'fixed',
       bottom: '18px',
@@ -208,14 +146,12 @@ export class InboxStyleScanner {
       alignItems: 'center',
       gap: '10px',
       padding: '10px 14px',
-      borderRadius: '10px',
-      background: isDark ? '#242526' : '#ffffff',
-      color: isDark ? '#e4e6eb' : '#050505',
-      border: isDark ? '1px solid #3e4042' : '1px solid #ced0d4',
-      boxShadow: isDark
-        ? '0 12px 28px rgba(0, 0, 0, 0.5), 0 2px 4px rgba(0, 0, 0, 0.3)'
-        : '0 12px 28px rgba(0, 0, 0, 0.18), 0 2px 4px rgba(0, 0, 0, 0.1)',
-      fontFamily: '"Segoe UI", Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif',
+      borderRadius: '8px',
+      background: palette.surface,
+      color: palette.textPrimary,
+      border: `1px solid ${palette.divider}`,
+      boxShadow: palette.shadowPopover,
+      fontFamily: DS_FONT_FAMILY,
       fontSize: '13px',
       fontWeight: '500',
       lineHeight: '1.3',
@@ -226,7 +162,7 @@ export class InboxStyleScanner {
       width: '8px',
       height: '8px',
       borderRadius: '999px',
-      background: '#0866ff',
+      background: palette.blue,
       flexShrink: '0',
     });
 
@@ -241,11 +177,24 @@ export class InboxStyleScanner {
       padding: '5px 10px',
       borderRadius: '6px',
       border: 'none',
-      background: isDark ? 'rgba(240, 40, 73, 0.2)' : '#fce8ec',
-      color: isDark ? '#ff7a8f' : '#c81e3b',
+      background: palette.redSoft,
+      color: palette.redText,
+      fontFamily: DS_FONT_FAMILY,
       fontSize: '12px',
       fontWeight: '600',
       cursor: 'pointer',
+    });
+    stopBtn.addEventListener('focus', () => {
+      try {
+        if (!stopBtn.matches(':focus-visible')) return;
+      } catch {
+        // segue exibindo foco se seletor não suportado
+      }
+      stopBtn.style.outline = `2px solid ${palette.focusRing}`;
+      stopBtn.style.outlineOffset = '2px';
+    });
+    stopBtn.addEventListener('blur', () => {
+      stopBtn.style.outline = '';
     });
     stopBtn.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -295,12 +244,32 @@ export class InboxStyleScanner {
     let capturedSamples = 0;
 
     try {
+      if (detectActiveInboxTab(document, location.href) === 'buying') {
+        callbacks.onProgress({
+          running: false,
+          scannedThreads: 0,
+          totalThreads: 1,
+          capturedSamples: 0,
+          lastFinishedAt: Date.now(),
+          lastError:
+            'Você está na aba "Compra". Troque para a aba "Venda" em facebook.com/marketplace/inbox antes de coletar seu estilo.',
+        });
+        return;
+      }
+
       const seenThreadSignatures = new Set<string>();
       const visitedItemKeys = new Set<string>();
 
       const captureCurrentThread = async (): Promise<boolean> => {
         const snap = extractThreadSnapshot(document, location.href, overrides, 24);
-        if (!snap.isMarketplace || snap.messages.length === 0) return false;
+        if (
+          !snap.isMarketplace ||
+          snap.marketplaceRole === 'buyer' ||
+          snap.marketplaceRoleSignal?.startsWith('role_conflict:') ||
+          snap.messages.length === 0
+        ) {
+          return false;
+        }
 
         const sig = `${snap.threadId}|${snap.buyerName.toLowerCase()}|${snap.listingTitle.toLowerCase()}`;
         if (seenThreadSignatures.has(sig)) return false;

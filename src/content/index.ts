@@ -3,7 +3,6 @@ import type { ExtensionMessage, MessageResponse } from '../shared/messages';
 import { loadState, subscribeState } from '../shared/storage';
 import type { AutomationRules, SelectorOverrides, ThreadState } from '../shared/types';
 import { InboxStyleScanner } from './inboxStyleScanner';
-import { sendMessageInActiveThread } from './lexicalSender';
 import { detectMarketplaceThread } from './marketplaceGuard';
 import { MarketplaceQueueRunner } from './queueRunner';
 import { buildSelectorDiagnostics } from './selectors';
@@ -293,7 +292,9 @@ function initContentScript(): void {
               text: m.text.slice(0, 90),
               roleReason: m.roleReason,
             })),
-          }
+          },
+          snapshot.marketplaceRole,
+          snapshot.marketplaceRoleSignal
         );
         sendResponse({ ok: true, data: { result } });
         return false;
@@ -321,6 +322,20 @@ function initContentScript(): void {
           });
           return false;
         }
+        if (snap.marketplaceRole === 'buyer') {
+          sendResponse({
+            ok: false,
+            error: 'Abortado: conversa no modo compra (você é o comprador, não o vendedor).',
+          });
+          return false;
+        }
+        if (snap.marketplaceRoleSignal?.startsWith('role_conflict:')) {
+          sendResponse({
+            ok: false,
+            error: 'Abortado: papel ambíguo entre vendedor e comprador nesta conversa.',
+          });
+          return false;
+        }
         if (snap.threadId !== message.payload.threadId) {
           sendResponse({
             ok: false,
@@ -341,32 +356,6 @@ function initContentScript(): void {
         }
         sendResponse({ ok: true, data: { verified: true } });
         return false;
-      }
-
-      if (message.type === 'SEND_REPLY_IN_TAB') {
-        sendMessageInActiveThread(document, location.href, {
-          threadId: message.payload.threadId,
-          text: message.payload.text,
-          expectedLastBuyerHash: message.payload.expectedLastBuyerHash,
-          minDelayMs: message.payload.minDelayMs,
-          maxDelayMs: message.payload.maxDelayMs,
-          overrides: currentOverrides,
-          skipUserTypingCheck: !message.payload.expectedLastBuyerHash,
-        })
-          .then((outcome) => {
-            if (outcome.ok) {
-              sendResponse({ ok: true, data: outcome });
-            } else {
-              sendResponse({ ok: false, error: outcome.error || 'Falha ao enviar mensagem.' });
-            }
-          })
-          .catch((err) => {
-            sendResponse({
-              ok: false,
-              error: err instanceof Error ? err.message : 'Erro inesperado ao enviar no Lexical.',
-            });
-          });
-        return true;
       }
     } catch (err) {
       sendResponse({

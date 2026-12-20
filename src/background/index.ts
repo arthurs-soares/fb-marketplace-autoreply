@@ -67,7 +67,9 @@ import {
   findMarketplaceTab,
   openOrFocusMarketplaceTab,
   runWatchdogTick,
+  sendTabMessageWithReinject,
   updateExtensionBadge,
+  waitForTabComplete,
   WATCHDOG_ALARM_NAME,
 } from './watchdog';
 
@@ -99,36 +101,6 @@ async function recoverStaleFlagsOnServiceWorkerWake(): Promise<void> {
   } catch {
     // ignora se storage.session indisponível
   }
-}
-
-async function waitForTabComplete(tabId: number, timeoutMs = 10_000): Promise<void> {
-  try {
-    const tab = await chrome.tabs.get(tabId);
-    if (tab.status === 'complete') return;
-  } catch {
-    return;
-  }
-
-  await new Promise<void>((resolve) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      chrome.tabs.onUpdated.removeListener(onUpdated);
-      chrome.tabs.onRemoved.removeListener(onRemoved);
-      resolve();
-    };
-    const timer = setTimeout(finish, timeoutMs);
-    const onUpdated = (id: number, info: { status?: string }) => {
-      if (id === tabId && info.status === 'complete') finish();
-    };
-    const onRemoved = (id: number) => {
-      if (id === tabId) finish();
-    };
-    chrome.tabs.onUpdated.addListener(onUpdated);
-    chrome.tabs.onRemoved.addListener(onRemoved);
-  });
 }
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -481,15 +453,7 @@ async function handleMessage(
       };
 
       try {
-        try {
-          await chrome.tabs.sendMessage(tab.id, scanMsg);
-        } catch {
-          await chrome.scripting.executeScript({
-            target: { tabId: tab.id },
-            files: ['content.js'],
-          });
-          await chrome.tabs.sendMessage(tab.id, scanMsg);
-        }
+        await sendTabMessageWithReinject(tab.id, scanMsg);
       } catch (err) {
         const errMsg =
           err instanceof Error
@@ -645,20 +609,10 @@ async function handleMessage(
           error: 'Nenhuma aba do Facebook Marketplace/Messenger encontrada. Abra o Inbox primeiro.',
         };
       }
-      let resp: MessageResponse<{ result: SelectorDiagnosticsResult }>;
-      try {
-        resp = (await chrome.tabs.sendMessage(tab.id, {
-          type: 'RUN_SELECTOR_DIAGNOSTICS',
-        } satisfies ExtensionMessage)) as MessageResponse<{ result: SelectorDiagnosticsResult }>;
-      } catch {
-        await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          files: ['content.js'],
-        });
-        resp = (await chrome.tabs.sendMessage(tab.id, {
-          type: 'RUN_SELECTOR_DIAGNOSTICS',
-        } satisfies ExtensionMessage)) as MessageResponse<{ result: SelectorDiagnosticsResult }>;
-      }
+      const resp = await sendTabMessageWithReinject<MessageResponse<{ result: SelectorDiagnosticsResult }>>(
+        tab.id,
+        { type: 'RUN_SELECTOR_DIAGNOSTICS' } satisfies ExtensionMessage
+      );
       if (resp.ok) {
         const p = resp.data.result.snapshotPreview;
         const previewLines = (p?.recentMessages ?? [])
@@ -668,14 +622,22 @@ async function handleMessage(
               `[${m.role === 'buyer' ? 'COMPRADOR' : 'VOCÊ'}${m.roleReason ? ` · ${m.roleReason}` : ''}] ${m.text}`
           )
           .join('\n');
+        const roleLabel =
+          resp.data.result.marketplaceRole === 'seller'
+            ? 'Vendedor'
+            : resp.data.result.marketplaceRole === 'buyer'
+              ? 'Comprador (bloqueado)'
+              : 'Indefinido';
         await updateState((draft) => {
           appendLog(draft, {
             level: 'info',
             type: 'processing',
             buyerName: p?.buyerName,
             listingTitle: p?.listingTitle,
-            summary: `Diagnóstico DOM executado: ${p?.messagesCount ?? 0} mensagens lidas (última: ${p?.lastMessageRole ?? 'unknown'})`,
-            detail: previewLines || `Marketplace: ${resp.data.result.isMarketplace ? 'Sim' : 'Não'} (${resp.data.result.marketplaceSignal})`,
+            summary: `Diagnóstico DOM executado: ${p?.messagesCount ?? 0} mensagens lidas (papel: ${roleLabel} · última: ${p?.lastMessageRole ?? 'unknown'})`,
+            detail:
+              previewLines ||
+              `Marketplace: ${resp.data.result.isMarketplace ? 'Sim' : 'Não'} (${resp.data.result.marketplaceSignal}) · Papel: ${roleLabel} (${resp.data.result.marketplaceRoleSignal ?? 'n/a'})`,
           });
         });
       }
@@ -708,25 +670,10 @@ async function handleMessage(
       });
       for (const tab of targetTabs) {
         if (!tab.id) continue;
-        try {
-          await chrome.tabs.sendMessage(tab.id, {
-            type: 'TRIGGER_SCAN',
-            payload: { immediate: true },
-          } satisfies ExtensionMessage);
-        } catch {
-          await chrome.scripting
-            .executeScript({
-              target: { tabId: tab.id },
-              files: ['content.js'],
-            })
-            .catch(() => undefined);
-          await chrome.tabs
-            .sendMessage(tab.id, {
-              type: 'TRIGGER_SCAN',
-              payload: { immediate: true },
-            } satisfies ExtensionMessage)
-            .catch(() => undefined);
-        }
+        await sendTabMessageWithReinject(tab.id, {
+          type: 'TRIGGER_SCAN',
+          payload: { immediate: true },
+        } satisfies ExtensionMessage).catch(() => undefined);
       }
       return { ok: true, data: { triggered: true } };
     }
@@ -736,21 +683,6 @@ async function handleMessage(
         draft.activityLogs = [];
       });
       return { ok: true, data: { cleared: true } };
-    }
-
-    case 'RESET_THREAD_PAUSE': {
-      await updateState((draft) => {
-        const ts = draft.threadStates[message.payload.threadId];
-        if (ts) {
-          ts.humanPausedUntil = undefined;
-          ts.aiDisabled = false;
-          ts.lastExtensionSentHash = undefined;
-          ts.lastExtensionSentText = undefined;
-          ts.autoReplyCount = 0;
-          ts.lastUpdatedAt = Date.now();
-        }
-      });
-      return { ok: true, data: { reset: true } };
     }
 
     case 'SET_THREAD_AI_ENABLED': {

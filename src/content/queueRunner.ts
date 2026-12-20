@@ -5,8 +5,13 @@ import type {
   ThreadSnapshot,
   ThreadState,
 } from '../shared/types';
-import { findAllVisibleComposers, findUnreadThreadLinks } from './selectors';
-import { extractAllThreadSnapshots, extractThreadSnapshot } from './threadParser';
+import { detectActiveInboxTab } from './marketplaceGuard';
+import { findAllVisibleComposers, findUnreadThreadLinks, simulateThreadClick } from './selectors';
+import {
+  extractAllThreadSnapshots,
+  extractThreadIdFromUrl,
+  extractThreadSnapshot,
+} from './threadParser';
 
 export interface QueueTraceEvent {
   level: 'info' | 'warning' | 'error';
@@ -37,6 +42,7 @@ interface PendingDebounce {
 }
 
 const USER_IDLE_BEFORE_NAV_MS = 8_000;
+const USER_IDLE_NO_CHAT_MS = 1_500;
 const UNREAD_CLICK_COOLDOWN_MS = 30_000;
 
 export class MarketplaceQueueRunner {
@@ -46,6 +52,7 @@ export class MarketplaceQueueRunner {
   private lastUrl = location.href;
   private lastComposerLabel = '';
   private lastUserInteractionAt = 0;
+  private pendingUnreadRetry = false;
   private pendingByThread = new Map<string, PendingDebounce>();
   private emittedHashes = new Set<string>();
   private clickedUnreadAt = new Map<string, number>();
@@ -91,7 +98,11 @@ export class MarketplaceQueueRunner {
         const composerLabel = findAllVisibleComposers(document, overrides)
           .map((el) => el.getAttribute('aria-label') ?? '')
           .join('||');
-        if (location.href !== this.lastUrl || composerLabel !== this.lastComposerLabel) {
+        if (
+          location.href !== this.lastUrl ||
+          composerLabel !== this.lastComposerLabel ||
+          this.pendingUnreadRetry
+        ) {
           this.lastUrl = location.href;
           this.lastComposerLabel = composerLabel;
           this.scheduleScan();
@@ -160,7 +171,14 @@ export class MarketplaceQueueRunner {
       // Coleta passiva contínua das mensagens reais do vendedor em todas as conversas abertas
       if (canCaptureStyle) {
         for (const snapshot of snapshots) {
-          if (!snapshot.isMarketplace || snapshot.messages.length === 0) continue;
+          if (
+            !snapshot.isMarketplace ||
+            snapshot.marketplaceRole === 'buyer' ||
+            snapshot.marketplaceRoleSignal?.startsWith('role_conflict:') ||
+            snapshot.messages.length === 0
+          ) {
+            continue;
+          }
           const sellerTexts = snapshot.messages
             .filter((m) => m.role === 'seller')
             .map((m) => m.text.trim())
@@ -183,7 +201,14 @@ export class MarketplaceQueueRunner {
 
       if (immediate) {
         const primarySnapshot =
-          snapshots.find((s) => s.isMarketplace && s.lastMessageRole === 'buyer') ??
+          snapshots.find(
+            (s) =>
+              s.isMarketplace &&
+              s.marketplaceRole !== 'buyer' &&
+              !s.marketplaceRoleSignal?.startsWith('role_conflict:') &&
+              s.lastMessageRole === 'buyer'
+          ) ??
+          snapshots.find((s) => s.isMarketplace && s.marketplaceRole !== 'buyer') ??
           snapshots.find((s) => s.isMarketplace) ??
           snapshots[0] ??
           extractThreadSnapshot(document, location.href, overrides, rules.maxHistoryMessages);
@@ -191,6 +216,8 @@ export class MarketplaceQueueRunner {
         const buyerReadySnapshots = snapshots.filter(
           (s) =>
             s.isMarketplace &&
+            s.marketplaceRole !== 'buyer' &&
+            !s.marketplaceRoleSignal?.startsWith('role_conflict:') &&
             s.lastMessageRole === 'buyer' &&
             !threadStates?.[s.threadId]?.aiDisabled
         );
@@ -216,6 +243,28 @@ export class MarketplaceQueueRunner {
             level: 'warning',
             summary: 'Varredura manual: conversa aberta não confirmada como Marketplace.',
             detail: `URL: ${location.href} | Sinal: ${primarySnapshot.marketplaceSignal}`,
+          });
+          return;
+        }
+        if (primarySnapshot.marketplaceRole === 'buyer') {
+          this.callbacks.onTrace?.({
+            level: 'warning',
+            threadId: primarySnapshot.threadId,
+            buyerName: primarySnapshot.buyerName,
+            listingTitle: primarySnapshot.listingTitle,
+            summary: 'Varredura manual: conversa no modo compra (você é o comprador, não o vendedor).',
+            detail: `Sinal: ${primarySnapshot.marketplaceRoleSignal ?? 'buyer'}`,
+          });
+          return;
+        }
+        if (primarySnapshot.marketplaceRoleSignal?.startsWith('role_conflict:')) {
+          this.callbacks.onTrace?.({
+            level: 'warning',
+            threadId: primarySnapshot.threadId,
+            buyerName: primarySnapshot.buyerName,
+            listingTitle: primarySnapshot.listingTitle,
+            summary: 'Varredura manual: papel ambíguo entre vendedor e comprador; bloqueado por segurança.',
+            detail: primarySnapshot.marketplaceRoleSignal,
           });
           return;
         }
@@ -254,6 +303,8 @@ export class MarketplaceQueueRunner {
       for (const snapshot of snapshots) {
         if (
           snapshot.isMarketplace &&
+          snapshot.marketplaceRole !== 'buyer' &&
+          !snapshot.marketplaceRoleSignal?.startsWith('role_conflict:') &&
           snapshot.lastMessageRole === 'buyer' &&
           snapshot.lastBuyerMessageHash &&
           !this.emittedHashes.has(snapshot.lastBuyerMessageHash) &&
@@ -263,21 +314,29 @@ export class MarketplaceQueueRunner {
           scheduledAny = true;
         }
       }
-      if (scheduledAny) return;
+      if (scheduledAny) {
+        this.pendingUnreadRetry = false;
+        return;
+      }
 
-      const activeSnap = snapshots[0];
-      // Abre próxima conversa não lida da fila quando o usuário estiver ocioso
+      // Abre próxima conversa não lida da fila (apenas na aba "Venda", nunca na aba "Compra")
+      const isMarketplaceInbox = location.href.toLowerCase().includes('facebook.com/marketplace/inbox');
+      const isBuyingTab = isMarketplaceInbox && detectActiveInboxTab(document, location.href) === 'buying';
       if (
         rules.enabled &&
         rules.autoScanUnreadThreads &&
-        location.href.toLowerCase().includes('facebook.com/marketplace/inbox') &&
-        Date.now() - this.lastUserInteractionAt >= USER_IDLE_BEFORE_NAV_MS
+        !this.callbacks.isStyleScanRunning?.() &&
+        isMarketplaceInbox &&
+        !isBuyingTab
       ) {
-        this.tryOpenNextUnreadThread(
-          overrides,
-          activeSnap?.buyerName ?? '',
-          activeSnap?.listingTitle ?? ''
-        );
+        const requiredIdleMs = snapshots.length === 0 ? USER_IDLE_NO_CHAT_MS : USER_IDLE_BEFORE_NAV_MS;
+        if (Date.now() - this.lastUserInteractionAt >= requiredIdleMs) {
+          this.tryOpenNextUnreadThread(overrides, snapshots, threadStates);
+        } else {
+          this.pendingUnreadRetry = findUnreadThreadLinks(document, overrides).length > 0;
+        }
+      } else {
+        this.pendingUnreadRetry = false;
       }
     } catch (err) {
       this.callbacks.onTrace?.({
@@ -342,6 +401,8 @@ export class MarketplaceQueueRunner {
 
         if (
           !fresh.isMarketplace ||
+          fresh.marketplaceRole === 'buyer' ||
+          fresh.marketplaceRoleSignal?.startsWith('role_conflict:') ||
           fresh.threadId !== snapshot.threadId ||
           fresh.lastMessageRole !== 'buyer' ||
           !fresh.lastBuyerMessageHash
@@ -375,31 +436,51 @@ export class MarketplaceQueueRunner {
 
   private tryOpenNextUnreadThread(
     overrides: SelectorOverrides,
-    activeBuyerName: string,
-    activeListingTitle: string
+    openSnapshots: ThreadSnapshot[],
+    threadStates?: Record<string, ThreadState>
   ): void {
     const unreadLinks = findUnreadThreadLinks(document, overrides);
     const now = Date.now();
-    const activeSignature = `${activeBuyerName} ${activeListingTitle}`.toLowerCase();
+    const openThreadIds = new Set(openSnapshots.map((s) => s.threadId));
+    let deferredByCooldown = false;
+    this.pendingUnreadRetry = false;
 
     for (const link of unreadLinks) {
       const text = link.textContent?.replace(/\s+/g, ' ').trim() ?? '';
-      const key = link.getAttribute('href') || text.slice(0, 70);
+      const rawHref =
+        link.getAttribute('href') ?? link.querySelector('a[href]')?.getAttribute('href') ?? '';
+      const key = rawHref || text.slice(0, 70);
       if (!key) continue;
 
-      if (
-        activeBuyerName &&
-        activeBuyerName !== 'Comprador' &&
-        text.toLowerCase().includes(activeBuyerName.toLowerCase()) &&
-        activeListingTitle &&
-        text.toLowerCase().includes(activeListingTitle.slice(0, 12).toLowerCase())
-      ) {
-        continue;
+      if (rawHref) {
+        const threadId = extractThreadIdFromUrl(rawHref, key);
+        if (threadStates?.[threadId]?.aiDisabled) continue;
+        if (openThreadIds.has(threadId)) continue;
       }
-      if (activeSignature.length > 6 && text.toLowerCase() === activeSignature) continue;
+
+      const lowerText = text.toLowerCase();
+      const alreadyOpen = openSnapshots.some((snap) => {
+        const activeBuyer = snap.buyerName;
+        const activeListing = snap.listingTitle;
+        const activeSignature = `${activeBuyer} ${activeListing}`.toLowerCase();
+        if (
+          activeBuyer &&
+          activeBuyer !== 'Comprador' &&
+          lowerText.includes(activeBuyer.toLowerCase()) &&
+          activeListing &&
+          lowerText.includes(activeListing.slice(0, 12).toLowerCase())
+        ) {
+          return true;
+        }
+        return activeSignature.length > 6 && lowerText === activeSignature;
+      });
+      if (alreadyOpen) continue;
 
       const lastClicked = this.clickedUnreadAt.get(key) ?? 0;
-      if (now - lastClicked < UNREAD_CLICK_COOLDOWN_MS) continue;
+      if (now - lastClicked < UNREAD_CLICK_COOLDOWN_MS) {
+        deferredByCooldown = true;
+        continue;
+      }
 
       this.clickedUnreadAt.set(key, now);
       this.callbacks.onTrace?.({
@@ -407,8 +488,12 @@ export class MarketplaceQueueRunner {
         summary: 'Abrindo próxima conversa não lida da fila do Marketplace.',
         detail: text.slice(0, 100),
       });
-      link.click();
+      simulateThreadClick(link);
       return;
+    }
+
+    if (deferredByCooldown) {
+      this.pendingUnreadRetry = true;
     }
   }
 }

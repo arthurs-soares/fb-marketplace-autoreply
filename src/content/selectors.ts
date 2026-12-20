@@ -66,6 +66,42 @@ const IGNORE_THREAD_LABELS = new Set([
   'unread',
 ]);
 
+export function parseRgb(color: string): [number, number, number, number] | null {
+  const m = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1];
+}
+
+export function isDarkColor(color: string, fallback = true): boolean {
+  const rgb = parseRgb(color);
+  if (!rgb || rgb[3] < 0.2) return fallback;
+  const luminance = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+  return luminance < 0.5;
+}
+
+export function detectDarkSurface(
+  elements: Array<Element | null | undefined>,
+  fallback = false
+): boolean {
+  if (typeof window === 'undefined' || !window.getComputedStyle) return fallback;
+  for (const el of elements) {
+    if (!(el instanceof HTMLElement)) continue;
+    const bg = window.getComputedStyle(el).backgroundColor;
+    const rgb = parseRgb(bg);
+    if (rgb && rgb[3] >= 0.2) {
+      return isDarkColor(bg, fallback);
+    }
+  }
+  return fallback;
+}
+
+export function isFloatingChatPane(doc: Document, chatPane?: HTMLElement | null): boolean {
+  if (!chatPane || chatPane === doc.body) return false;
+  if (chatPane.getAttribute('role') === 'dialog') return true;
+  const mainRoot = doc.querySelector<HTMLElement>('div[role="main"]');
+  return Boolean(mainRoot && !mainRoot.contains(chatPane));
+}
+
 function safeQueryAll(root: ParentNode, selector: string): HTMLElement[] {
   try {
     return Array.from(root.querySelectorAll<HTMLElement>(selector));
@@ -206,12 +242,7 @@ export function findCloseChatButton(
   }
 
   // Fallback genérico ("Fechar" / "Close") apenas em popups flutuantes fora de div[role="main"] ou role="dialog"
-  const mainRoot = doc.querySelector<HTMLElement>('div[role="main"]');
-  const isFloating =
-    chatPane.getAttribute('role') === 'dialog' ||
-    Boolean(mainRoot && !mainRoot.contains(chatPane));
-
-  if (!isFloating) return null;
+  if (!isFloatingChatPane(doc, chatPane)) return null;
 
   const generics: HTMLElement[] = [];
   for (const sel of CLOSE_CHAT_GENERIC_SELECTORS) {
@@ -600,16 +631,34 @@ function hasBlueUnreadDot(item: HTMLElement): boolean {
     if (Math.abs(rect.width - rect.height) > 3) continue;
     const style = window.getComputedStyle(node);
     const bg = style.backgroundColor;
-    const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-    if (!m) continue;
-    const r = Number(m[1]);
-    const b = Number(m[3]);
+    const rgb = parseRgb(bg);
+    if (!rgb) continue;
+    const r = rgb[0];
+    const b = rgb[2];
     // Ponto azul clássico do Messenger/Facebook (ex: rgb(8, 102, 255) ou rgb(24, 119, 242))
     if (b >= 170 && b > r + 70) {
       return true;
     }
   }
   return false;
+}
+
+function isUnreadAriaLabel(raw: string): boolean {
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes('marcar como não lida') ||
+    lower.includes('marcar como nao lida') ||
+    lower.includes('mark as unread')
+  ) {
+    return false;
+  }
+  return (
+    lower.includes('não lida') ||
+    lower.includes('nao lida') ||
+    lower.includes('unread') ||
+    lower.includes('marcar como lida') ||
+    lower.includes('mark as read')
+  );
 }
 
 export function findUnreadThreadLinks(
@@ -634,15 +683,11 @@ export function findUnreadThreadLinks(
   const unread: HTMLElement[] = [];
 
   for (const item of candidates) {
-    const label = (item.getAttribute('aria-label') ?? '').toLowerCase();
+    const selfLabel = item.getAttribute('aria-label') ?? '';
     const hasUnreadAria =
-      label.includes('não lida') ||
-      label.includes('nao lida') ||
-      label.includes('unread') ||
-      Boolean(
-        item.querySelector(
-          '[aria-label*="não lida" i], [aria-label*="nao lida" i], [aria-label*="unread" i], [aria-label*="Marcar como lida" i], [aria-label*="Mark as read" i]'
-        )
+      isUnreadAriaLabel(selfLabel) ||
+      Array.from(item.querySelectorAll<HTMLElement>('[aria-label]')).some((el) =>
+        isUnreadAriaLabel(el.getAttribute('aria-label') ?? '')
       );
 
     if (hasUnreadAria || hasBlueUnreadDot(item)) {
@@ -669,6 +714,68 @@ export function findUnreadThreadLinks(
   return Array.from(new Set(unread));
 }
 
+export function resolveClickTarget(item: HTMLElement): HTMLElement {
+  const tag = item.tagName.toLowerCase();
+  const role = (item.getAttribute('role') ?? '').toLowerCase();
+  if (tag === 'a' || role === 'button' || role === 'link' || item.getAttribute('tabindex') === '0') {
+    return item;
+  }
+
+  const innerClickable = Array.from(
+    item.querySelectorAll<HTMLElement>('a[href], [role="link"], [role="button"], div[tabindex="0"]')
+  ).find((child) => {
+    const rect =
+      typeof child.getBoundingClientRect === 'function' ? child.getBoundingClientRect() : null;
+    if (!rect || (rect.width === 0 && rect.height === 0)) return true;
+    return rect.width >= 120 && rect.height >= 36;
+  });
+
+  return innerClickable ?? item;
+}
+
+export function dispatchPointerAndClick(target: HTMLElement): void {
+  const mouseInit: MouseEventInit = {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+    buttons: 1,
+  };
+
+  try {
+    if (typeof PointerEvent !== 'undefined') {
+      target.dispatchEvent(new PointerEvent('pointerdown', { ...mouseInit, pointerType: 'mouse' }));
+    }
+  } catch {
+    // ignora se PointerEvent não estiver disponível
+  }
+  target.dispatchEvent(new MouseEvent('mousedown', mouseInit));
+  try {
+    if (typeof PointerEvent !== 'undefined') {
+      target.dispatchEvent(
+        new PointerEvent('pointerup', { ...mouseInit, buttons: 0, pointerType: 'mouse' })
+      );
+    }
+  } catch {
+    // ignora
+  }
+  target.dispatchEvent(new MouseEvent('mouseup', { ...mouseInit, buttons: 0 }));
+  target.click();
+}
+
+export function simulateThreadClick(item: HTMLElement): void {
+  const target = resolveClickTarget(item);
+  try {
+    target.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior });
+  } catch {
+    try {
+      target.scrollIntoView({ block: 'nearest' });
+    } catch {
+      // ignora
+    }
+  }
+  dispatchPointerAndClick(target);
+}
+
 function flashHighlight(el: HTMLElement | null, color: string): void {
   if (!el || typeof setTimeout === 'undefined') return;
   const prevOutline = el.style.outline;
@@ -687,7 +794,9 @@ export function buildSelectorDiagnostics(
   isMarketplace: boolean,
   marketplaceSignal: string,
   overrides?: SelectorOverrides,
-  snapshotPreview?: SelectorDiagnosticsResult['snapshotPreview']
+  snapshotPreview?: SelectorDiagnosticsResult['snapshotPreview'],
+  marketplaceRole?: SelectorDiagnosticsResult['marketplaceRole'],
+  marketplaceRoleSignal?: string
 ): SelectorDiagnosticsResult {
   const chatPane = findActiveChatPane(doc, overrides);
   const threadList = findThreadListContainer(doc, overrides);
@@ -770,6 +879,8 @@ export function buildSelectorDiagnostics(
     url,
     isMarketplace,
     marketplaceSignal,
+    marketplaceRole,
+    marketplaceRoleSignal,
     items,
     snapshotPreview,
   };

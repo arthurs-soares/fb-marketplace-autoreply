@@ -1,13 +1,45 @@
 import type {
   AutomationRules,
+  ChatMessage,
   ExtensionStorageState,
+  ProductItem,
   ThreadSnapshot,
 } from '../shared/types';
+import { extractListingId } from './productMatcher';
 import {
   buildExtensionSentKey,
-  isAiOriginatedMessage,
+  isAiOriginatedTextOrLines,
   normalizeForStyleHash,
 } from './styleCollector';
+
+const OTHER_PARTY_SELLER_REPLY_PATTERNS = [
+  /^\s*(?:oi|ol[aá]|opa|bom\s+dia|boa\s+tarde|boa\s+noite)[\s,!.]*(?:sim[\s,!.]*)?(?:ainda\s+)?(?:est[aá]|t[aá])\s+dispon[ií]vel\s+sim\b/i,
+  /^\s*(?:sim[\s,!.]*)?(?:ainda\s+)?(?:est[aá]|t[aá])\s+dispon[ií]vel\s+sim\b/i,
+  /\bsim\s*,?\s*ainda\s+(?:est[aá]|t[aá])\s+dispon[ií]vel\b/i,
+  /\b(?:j[aá]\s+foi\s+vendid[oa]|j[aá]\s+vendi|acabei\s+de\s+vender|vendid[oa]\s+j[aá])\b/i,
+  /\bs[oó]\s+retirada\b|\bn[aã]o\s+fa[cç]o\s+entrega\b/i,
+];
+
+/**
+ * Heurística defensiva usada APENAS quando o DOM não confirma se o usuário é vendedor ou comprador.
+ * Detecta respostas inequívocas de vendedor vindas da outra pessoa (ex.: "está disponível sim", "já vendi").
+ */
+export function hasOtherPartySellerIndicator(messages: ChatMessage[]): boolean {
+  for (const msg of messages) {
+    if (msg.role !== 'buyer') continue;
+    const text = msg.text.replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    if (OTHER_PARTY_SELLER_REPLY_PATTERNS.some((rx) => rx.test(text))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isOwnedListingId(products: ProductItem[], listingId?: string): boolean {
+  if (!listingId) return false;
+  return products.some((p) => extractListingId(p.listingUrlOrId) === listingId);
+}
 
 export interface EligibilityCheckResult {
   eligible: boolean;
@@ -64,9 +96,9 @@ function isLastSellerMessageFromExtension(
     return true;
   }
 
-  // Verifica nas 4 camadas de autoria da IA (inclui múltiplas bolhas combinadas ou separadas)
+  // Verifica nas 4 camadas de autoria da IA (texto inteiro e bolhas individuais)
   if (
-    isAiOriginatedMessage({
+    isAiOriginatedTextOrLines({
       threadId: snapshot.threadId,
       buyerName: snapshot.buyerName,
       listingTitle: snapshot.listingTitle,
@@ -82,21 +114,6 @@ function isLastSellerMessageFromExtension(
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
-  if (
-    lines.length > 0 &&
-    lines.every((line) =>
-      isAiOriginatedMessage({
-        threadId: snapshot.threadId,
-        buyerName: snapshot.buyerName,
-        listingTitle: snapshot.listingTitle,
-        text: line,
-        extensionSentHashes: state.extensionSentHashes,
-        messageOrigins: state.messageOrigins,
-      })
-    )
-  ) {
-    return true;
-  }
 
   // Se o DOM agrupou várias bolhas da extensão e só parte delas correspondeu em extensionSentHashes
   if (threadState?.lastExtensionSentText) {
@@ -137,6 +154,34 @@ export function checkThreadEligibility(
 
   if (!snapshot.isMarketplace) {
     return { eligible: false, skipReason: 'Conversa não confirmada como Facebook Marketplace.' };
+  }
+
+  if (snapshot.marketplaceRole === 'buyer') {
+    return {
+      eligible: false,
+      skipReason: `Conversa no modo compra (você é o comprador, não o vendedor)${
+        snapshot.marketplaceRoleSignal ? ` · ${snapshot.marketplaceRoleSignal}` : ''
+      }.`,
+    };
+  }
+
+  if (snapshot.marketplaceRoleSignal?.startsWith('role_conflict:')) {
+    return {
+      eligible: false,
+      skipReason: `Papel ambíguo entre vendedor e comprador (${snapshot.marketplaceRoleSignal}); bloqueado por segurança.`,
+    };
+  }
+
+  if (
+    snapshot.marketplaceRole !== 'seller' &&
+    !isOwnedListingId(state.products, snapshot.listingId) &&
+    hasOtherPartySellerIndicator(snapshot.messages)
+  ) {
+    return {
+      eligible: false,
+      skipReason:
+        'Papel não confirmado no DOM e outra pessoa respondeu como vendedor; bloqueado por segurança.',
+    };
   }
 
   if (!isWithinActiveHours(rules, now)) {

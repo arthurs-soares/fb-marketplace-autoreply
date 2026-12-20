@@ -151,11 +151,15 @@ export interface ChatMessage {
   roleReason?: string;
 }
 
+export type MarketplaceUserRole = 'seller' | 'buyer' | 'unknown';
+
 export interface ThreadSnapshot {
   threadId: string;
   threadUrl: string;
   isMarketplace: boolean;
   marketplaceSignal: string;
+  marketplaceRole?: MarketplaceUserRole;
+  marketplaceRoleSignal?: string;
   listingId?: string;
   listingTitle: string;
   listingPriceText?: string;
@@ -484,6 +488,8 @@ export interface SelectorDiagnosticsResult {
   url: string;
   isMarketplace: boolean;
   marketplaceSignal: string;
+  marketplaceRole?: MarketplaceUserRole;
+  marketplaceRoleSignal?: string;
   items: SelectorDiagnosticItem[];
   snapshotPreview?: {
     buyerName: string;

@@ -8,6 +8,7 @@ import {
   findCloseChatButton,
   findThreadItems,
   findThreadListContainer,
+  findUnreadThreadLinks,
 } from '../content/selectors';
 import { extractAllThreadSnapshots, extractThreadSnapshot } from '../content/threadParser';
 import { DEFAULT_AUTOMATION_RULES } from '../shared/defaults';
@@ -27,6 +28,94 @@ describe('marketplaceGuard & threadParser (DOM)', () => {
 
     const check = detectMarketplaceThread(document, 'https://www.facebook.com/messages/t/999888777');
     expect(check.isMarketplace).toBe(false);
+  });
+
+  it('rejeita conversa do Messenger mesmo com palavras como marketplace, preço, ponto separador, criar plano ou link colado na mensagem', () => {
+    document.body.innerHTML = `
+      <div role="main">
+        <h2>Maria Silva</h2>
+        <span dir="auto">Maria · Online agora</span>
+        <div role="grid">
+          <div role="row" data-author="buyer">
+            <div dir="auto">Vi no marketplace por R$ 50 e grátis, vou criar plano e marcar como vendido</div>
+            <a href="https://www.facebook.com/marketplace/item/999888777666/">Ver anúncio</a>
+          </div>
+        </div>
+        <div contenteditable="true" role="textbox" aria-label="Mensagem para Maria Silva"></div>
+      </div>
+    `;
+
+    const snap = extractThreadSnapshot(document, 'https://www.facebook.com/messages/t/999888777');
+    expect(snap.isMarketplace).toBe(false);
+  });
+
+  it('rejeita popup flutuante pessoal do Messenger mesmo quando aberto em facebook.com/marketplace/inbox', () => {
+    document.body.innerHTML = `
+      <div id="mount_0_0_root">
+        <div role="main">
+          <div class="inbox-split">
+            <div class="left-sidebar">
+              <h1>Caixa de Entrada</h1>
+              <div>Venda</div>
+              <div>Compra</div>
+            </div>
+            <div class="right-chat-pane">
+              <div role="grid">
+                <div role="row" data-author="buyer"><div dir="auto">Ainda disponível?</div></div>
+              </div>
+              <div contenteditable="true" role="textbox" aria-label="Escrever para Carlos · Mouse"></div>
+            </div>
+          </div>
+        </div>
+        <div class="chat-dock">
+          <div class="chat-popup" role="dialog">
+            <h4>Maria Silva</h4>
+            <div role="button" aria-label="Fechar bate-papo">X</div>
+            <div role="grid">
+              <div role="row" data-author="buyer"><div dir="auto">Me manda um pix de R$ 50?</div></div>
+            </div>
+            <div contenteditable="true" role="textbox" aria-label="Mensagem para Maria Silva"></div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const snapshots = extractAllThreadSnapshots(
+      document,
+      'https://www.facebook.com/marketplace/inbox'
+    );
+    const mainSnap = snapshots.find((s) => s.buyerName === 'Carlos');
+    const popupSnap = snapshots.find((s) => s.buyerName === 'Maria Silva' || s.lastBuyerMessageText.includes('pix'));
+
+    expect(mainSnap?.isMarketplace).toBe(true);
+    expect(popupSnap?.isMarketplace).toBe(false);
+  });
+
+  it('reconhece popup flutuante do Marketplace por botão de ação nativo mesmo sem link de item', () => {
+    document.body.innerHTML = `
+      <div id="mount_0_0_root">
+        <div role="main"></div>
+        <div class="chat-popup" role="dialog">
+          <h4>Pedro · Fone KZ</h4>
+          <div role="button">Ver comprador</div>
+          <div role="button">Marcar como vendido</div>
+          <div role="grid">
+            <div role="row" data-author="buyer"><div dir="auto">Faz entrega?</div></div>
+          </div>
+          <div contenteditable="true" role="textbox" aria-label="Escrever para Pedro · Fone KZ"></div>
+        </div>
+      </div>
+    `;
+
+    const popup = document.querySelector<HTMLElement>('.chat-popup')!;
+    const check = detectMarketplaceThread(
+      document,
+      'https://www.facebook.com/messages/t/111222333',
+      {},
+      popup
+    );
+    expect(check.isMarketplace).toBe(true);
+    expect(check.signal).toBe('action_control:ver comprador');
   });
 
   it('reconhece conversa do Marketplace, separa comprador/vendedor e agrupa mensagens picadas', () => {
@@ -365,5 +454,162 @@ describe('marketplaceGuard & threadParser (DOM)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('findUnreadThreadLinks ignora "Marcar como não lida" e detecta conversa realmente não lida', () => {
+    document.body.innerHTML = `
+      <div role="main">
+        <div role="navigation" aria-label="Conversas">
+          <a href="/messages/t/111" id="read-thread">
+            <span>João · Bike</span>
+            <button aria-label="Marcar como não lida"></button>
+          </a>
+          <a href="/messages/t/222" id="unread-thread" aria-label="Mensagem não lida de Ana">
+            <span>Ana · Sofá</span>
+          </a>
+        </div>
+      </div>
+    `;
+
+    const unread = findUnreadThreadLinks(document);
+    expect(unread.map((el) => el.id)).toEqual(['unread-thread']);
+  });
+
+  it('detecta papel comprador (buyer) por botões/headers exclusivos e bloqueia no queueRunner', async () => {
+    vi.useFakeTimers();
+    try {
+      document.body.innerHTML = `
+        <div role="main">
+          <div class="inbox-split">
+            <div class="left-sidebar">
+              <h1>Caixa de Entrada</h1>
+              <div role="tablist">
+                <div role="tab" aria-selected="true">Venda</div>
+                <div role="tab" aria-selected="false">Compra</div>
+              </div>
+            </div>
+            <div class="right-chat-pane">
+              <a href="/marketplace/item/999111222/">Kit Panelas R$ 220</a>
+              <div role="button">Ver vendedor</div>
+              <div role="button">Fazer oferta</div>
+              <div role="grid">
+                <div role="row" data-author="buyer">
+                  <div dir="auto">boa noite</div>
+                </div>
+                <div role="row" data-author="buyer">
+                  <div dir="auto">está disponível sim</div>
+                </div>
+              </div>
+              <div contenteditable="true" role="textbox" aria-label="Escrever para Jeff · Kit Panelas"></div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const snap = extractThreadSnapshot(document, 'https://www.facebook.com/marketplace/inbox');
+      expect(snap.isMarketplace).toBe(true);
+      expect(snap.marketplaceRole).toBe('buyer');
+      expect(snap.marketplaceRoleSignal).toBe('buyer_control:ver vendedor');
+
+      const onCandidateReady = vi.fn();
+      const runner = new MarketplaceQueueRunner({
+        getConfig: () => ({
+          rules: { ...DEFAULT_AUTOMATION_RULES, enabled: true, debounceSeconds: 1 },
+          overrides: {},
+          autoCaptureStyle: false,
+        }),
+        onCandidateReady,
+      });
+
+      runner.triggerScanNow(false);
+      await vi.advanceTimersByTimeAsync(1500);
+      runner.stop();
+      expect(onCandidateReady).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('usa aba ativa Compra/Venda no Inbox e isola popup flutuante da aba principal', () => {
+    document.body.innerHTML = `
+      <div id="mount_0_0_root">
+        <div role="main">
+          <div class="inbox-split">
+            <div class="left-sidebar">
+              <h1>Caixa de Entrada</h1>
+              <div role="tablist">
+                <div role="tab" aria-selected="false">Venda</div>
+                <div role="tab" aria-selected="true">Compra</div>
+              </div>
+            </div>
+            <div class="right-chat-pane">
+              <div role="grid">
+                <div role="row" data-author="buyer"><div dir="auto">boa noite</div></div>
+              </div>
+              <div contenteditable="true" role="textbox" aria-label="Escrever para Jeff · Kit Panelas"></div>
+            </div>
+          </div>
+        </div>
+        <div class="chat-dock">
+          <div class="chat-popup" role="dialog">
+            <h4>Pedro · Fone KZ</h4>
+            <div role="button">Ver comprador</div>
+            <div role="button">Marcar como vendido</div>
+            <div role="grid">
+              <div role="row" data-author="buyer"><div dir="auto">Ainda disponível?</div></div>
+            </div>
+            <div contenteditable="true" role="textbox" aria-label="Escrever para Pedro · Fone KZ"></div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const snapshots = extractAllThreadSnapshots(
+      document,
+      'https://www.facebook.com/marketplace/inbox'
+    );
+    const buyingMain = snapshots.find((s) => s.buyerName === 'Jeff');
+    const sellingPopup = snapshots.find((s) => s.buyerName === 'Pedro');
+
+    expect(buyingMain?.marketplaceRole).toBe('buyer');
+    expect(buyingMain?.marketplaceRoleSignal).toBe('inbox_tab:buying');
+    expect(sellingPopup?.marketplaceRole).toBe('seller');
+    expect(sellingPopup?.marketplaceRoleSignal).toBe('seller_control:ver comprador');
+  });
+
+  it('detecta conflito de papel quando há controles de vendedor e comprador juntos', () => {
+    document.body.innerHTML = `
+      <div role="main">
+        <a href="/marketplace/item/123456789/">Item R$ 100</a>
+        <div role="button">Ver comprador</div>
+        <div role="button">Ver vendedor</div>
+        <div role="grid">
+          <div role="row" data-author="buyer"><div dir="auto">Oi</div></div>
+        </div>
+      </div>
+    `;
+
+    const check = detectMarketplaceThread(document, 'https://www.facebook.com/messages/t/12345');
+    expect(check.isMarketplace).toBe(true);
+    expect(check.userRole).toBe('unknown');
+    expect(check.roleSignal).toMatch(/^role_conflict:/);
+  });
+
+  it('ignora palavras de vendedor/comprador coladas dentro das bolhas de mensagem', () => {
+    document.body.innerHTML = `
+      <div role="main">
+        <a href="/marketplace/item/123456789/">Item R$ 100</a>
+        <div role="grid">
+          <div role="row" data-author="buyer">
+            <div role="button">Ver vendedor</div>
+            <div dir="auto">Fazer oferta no item</div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const check = detectMarketplaceThread(document, 'https://www.facebook.com/messages/t/12345');
+    expect(check.isMarketplace).toBe(true);
+    expect(check.userRole).toBe('unknown');
   });
 });

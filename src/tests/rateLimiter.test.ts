@@ -188,4 +188,70 @@ describe('rateLimiter', () => {
     state.threadStates['t_disabled'].humanPausedUntil = undefined;
     expect(checkThreadEligibility(state, snap, now).eligible).toBe(true);
   });
+
+  it('bloqueia conversas no modo compra, conflito de papel e resposta típica de vendedor quando papel é indefinido', () => {
+    const state = createDefaultState();
+    state.rules.enabled = true;
+    state.rules.mode = 'auto_with_triage';
+    const now = 4_000_000;
+
+    // 1. Modo compra confirmado pelo DOM
+    const buyerSnap = makeSnapshot({
+      marketplaceRole: 'buyer',
+      marketplaceRoleSignal: 'buyer_control:ver vendedor',
+    });
+    const buyerRes = checkThreadEligibility(state, buyerSnap, now);
+    expect(buyerRes.eligible).toBe(false);
+    expect(buyerRes.skipReason).toMatch(/modo compra/i);
+
+    // 2. Conflito de papel
+    const conflictSnap = makeSnapshot({
+      marketplaceRole: 'unknown',
+      marketplaceRoleSignal: 'role_conflict:buyer_control:ver vendedor|seller_control:ver comprador',
+    });
+    const conflictRes = checkThreadEligibility(state, conflictSnap, now);
+    expect(conflictRes.eligible).toBe(false);
+    expect(conflictRes.skipReason).toMatch(/ambíguo/i);
+
+    // 3. Papel desconhecido + outra pessoa respondeu "está disponível sim" (caso do print)
+    const unknownSellerReplySnap = makeSnapshot({
+      marketplaceRole: 'unknown',
+      marketplaceRoleSignal: 'role_unknown',
+      listingId: '888777666555',
+      messages: [
+        { role: 'seller', text: 'Boa noite, está disponível sim' },
+        { role: 'buyer', text: 'boa noite' },
+        { role: 'buyer', text: 'está disponível sim' },
+      ],
+      lastBuyerMessageText: 'boa noite\nestá disponível sim',
+    });
+    const unknownRes = checkThreadEligibility(state, unknownSellerReplySnap, now);
+    expect(unknownRes.eligible).toBe(false);
+    expect(unknownRes.skipReason).toMatch(/respondeu como vendedor/i);
+
+    // 4. Papel desconhecido, mas listingId pertence ao catálogo do vendedor -> libera
+    state.products.push({
+      id: 'prod_1',
+      title: 'Kit Panelas',
+      listingUrlOrId: 'https://www.facebook.com/marketplace/item/888777666555/',
+      matchKeywords: [],
+      status: 'available',
+      minPricePolicy: 'never_reveal_auto',
+      description: '',
+      pickupOverride: '',
+      deliveryOverride: '',
+      faqs: [],
+      updatedAt: now,
+    });
+    expect(checkThreadEligibility(state, unknownSellerReplySnap, now).eligible).toBe(true);
+
+    // 5. Papel vendedor confirmado pelo DOM -> sempre libera mesmo sem cadastro
+    const sellerSnap = makeSnapshot({
+      marketplaceRole: 'seller',
+      marketplaceRoleSignal: 'seller_control:ver comprador',
+      listingId: '111222333444',
+      messages: [{ role: 'buyer', text: 'sim, ainda está disponível?' }],
+    });
+    expect(checkThreadEligibility(state, sellerSnap, now).eligible).toBe(true);
+  });
 });

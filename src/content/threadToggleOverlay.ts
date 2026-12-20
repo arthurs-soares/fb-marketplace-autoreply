@@ -1,5 +1,12 @@
+import { DS_FONT_FAMILY, DS_TOKENS } from '../shared/designTokens';
 import type { SelectorOverrides, ThreadState } from '../shared/types';
-import { findAllChatPanes } from './selectors';
+import {
+  detectDarkSurface,
+  findAllChatPanes,
+  isDarkColor,
+  isFloatingChatPane,
+  parseRgb,
+} from './selectors';
 import { extractPaneHeaderMeta, type PaneHeaderMeta } from './threadParser';
 
 export interface ThreadToggleOverlayCallbacks {
@@ -28,6 +35,8 @@ interface ActionRowMatch {
   referenceButton: HTMLElement;
   referenceSlot: HTMLElement;
   usesFlexGap: boolean;
+  isGridRow: boolean;
+  siblingCount: number;
 }
 
 interface ToggleEntry {
@@ -45,6 +54,7 @@ interface ToggleEntry {
 
 const FALLBACK_OVERLAY_ATTR = 'data-fb-autoreply-thread-toggles';
 const TOGGLE_ATTR = 'data-fb-autoreply-thread-toggle';
+const INTERACTIVE_SELECTOR = '[role="button"], button, a[href], [role="link"]';
 
 const ACTION_BUTTON_LABELS = [
   'mark as sold',
@@ -60,19 +70,27 @@ const ACTION_BUTTON_LABELS = [
   'view listing',
   'ver anúncio',
   'ver anuncio',
+  'view buyer',
+  'ver comprador',
+  'view seller',
+  'ver vendedor',
+  'see profile',
+  'ver perfil',
   'rate buyer',
   'avaliar comprador',
+  'rate seller',
+  'avaliar vendedor',
 ];
 
 const DARK_FALLBACK_STYLE: ButtonStyleSnapshot = {
   height: '34px',
   borderRadius: '6px',
-  backgroundColor: '#3a3b3c',
-  color: '#e4e6eb',
-  fontFamily: '"Segoe UI", Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif',
+  backgroundColor: DS_TOKENS.dark.secondary,
+  color: DS_TOKENS.dark.textPrimary,
+  fontFamily: DS_FONT_FAMILY,
   fontSize: '13px',
   fontWeight: '600',
-  hoverBg: '#4e4f50',
+  hoverBg: DS_TOKENS.dark.secondaryHover,
   isDarkSurface: true,
   gapBeforePx: 8,
 };
@@ -80,40 +98,20 @@ const DARK_FALLBACK_STYLE: ButtonStyleSnapshot = {
 const LIGHT_FALLBACK_STYLE: ButtonStyleSnapshot = {
   height: '34px',
   borderRadius: '6px',
-  backgroundColor: '#e4e6eb',
-  color: '#050505',
-  fontFamily: '"Segoe UI", Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif',
+  backgroundColor: DS_TOKENS.light.secondary,
+  color: DS_TOKENS.light.textPrimary,
+  fontFamily: DS_FONT_FAMILY,
   fontSize: '13px',
   fontWeight: '600',
-  hoverBg: '#d8dadf',
+  hoverBg: DS_TOKENS.light.secondaryHover,
   isDarkSurface: false,
   gapBeforePx: 8,
 };
 
 function detectPageFallbackStyle(pane: HTMLElement): ButtonStyleSnapshot {
-  if (typeof window === 'undefined' || !window.getComputedStyle) return LIGHT_FALLBACK_STYLE;
-  for (const el of [pane, document.body, document.documentElement]) {
-    if (!el) continue;
-    const bg = window.getComputedStyle(el).backgroundColor;
-    const rgb = parseRgb(bg);
-    if (rgb && rgb[3] >= 0.2) {
-      return isDarkColor(bg, false) ? DARK_FALLBACK_STYLE : LIGHT_FALLBACK_STYLE;
-    }
-  }
-  return LIGHT_FALLBACK_STYLE;
-}
-
-function parseRgb(color: string): [number, number, number, number] | null {
-  const m = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
-  if (!m) return null;
-  return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1];
-}
-
-function isDarkColor(color: string, fallback = true): boolean {
-  const rgb = parseRgb(color);
-  if (!rgb || rgb[3] < 0.2) return fallback;
-  const luminance = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
-  return luminance < 0.5;
+  return detectDarkSurface([pane, document.body, document.documentElement], false)
+    ? DARK_FALLBACK_STYLE
+    : LIGHT_FALLBACK_STYLE;
 }
 
 function isActionButtonText(el: HTMLElement): boolean {
@@ -138,16 +136,39 @@ function isVisible(el: HTMLElement): boolean {
   return rect.width > 0 && rect.height > 0;
 }
 
+function hasInteractiveChild(el: HTMLElement): boolean {
+  return el.matches(INTERACTIVE_SELECTOR) || Boolean(el.querySelector(INTERACTIVE_SELECTOR));
+}
+
+function getInteractiveTarget(el: HTMLElement): HTMLElement | null {
+  return el.matches(INTERACTIVE_SELECTOR)
+    ? el
+    : el.querySelector<HTMLElement>(INTERACTIVE_SELECTOR);
+}
+
+function childrenSitOnSingleHorizontalRow(children: HTMLElement[]): boolean {
+  if (children.length < 2) return false;
+  const rects = children.map((c) => c.getBoundingClientRect());
+  // Se os rects forem válidos, confirma alinhamento horizontal na mesma faixa vertical
+  if (rects.every((r) => r.height > 0 && r.width > 0)) {
+    const tops = rects.map((r) => r.top + r.height / 2);
+    const minCenter = Math.min(...tops);
+    const maxCenter = Math.max(...tops);
+    return maxCenter - minCenter <= 12;
+  }
+  return true;
+}
+
 /**
- * Encontra a barra horizontal nativa de ações do anúncio (ex.: "Mark as sold" / "More options")
- * dentro do painel da conversa.
+ * Encontra a barra horizontal nativa de ações do anúncio (ex.: "View buyer" / "Mark as sold" / "More options")
+ * dentro do painel da conversa — suporta botões (`[role="button"]`), links (`<a>`) e barras `flex` ou `grid`.
  */
 function findActionButtonsRow(
   chatPane: HTMLElement,
   composer: HTMLElement
 ): ActionRowMatch | null {
   const candidates = Array.from(
-    chatPane.querySelectorAll<HTMLElement>('[role="button"], button')
+    chatPane.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR)
   ).filter((el) => {
     if (el.closest(`[${TOGGLE_ATTR}]`)) return false;
     if (composer.contains(el) || el.contains(composer)) return false;
@@ -171,10 +192,10 @@ function findActionButtonsRow(
 
   for (const btn of ordered) {
     let cur: HTMLElement | null = btn.parentElement;
-    for (let depth = 0; depth < 4 && cur && cur !== chatPane; depth++) {
+    for (let depth = 0; depth < 6 && cur && cur !== chatPane; depth++) {
       if (cur.contains(composer)) break;
       const rowRect = cur.getBoundingClientRect();
-      if (rowRect.height > 72 || rowRect.width < Math.min(200, paneRect.width * 0.55)) {
+      if (rowRect.height > 76 || rowRect.width < Math.min(180, paneRect.width * 0.5)) {
         cur = cur.parentElement;
         continue;
       }
@@ -184,36 +205,44 @@ function findActionButtonsRow(
         (cs.display === 'flex' || cs.display === 'inline-flex') &&
         cs.flexDirection !== 'column' &&
         cs.flexDirection !== 'column-reverse';
+      const isGrid = cs.display === 'grid' || cs.display === 'inline-grid';
 
-      if (isHorizontalFlex) {
+      if (isHorizontalFlex || isGrid) {
         const directChildren = Array.from(cur.children).filter(
           (child): child is HTMLElement =>
             child instanceof HTMLElement &&
             !child.hasAttribute(TOGGLE_ATTR) &&
             isVisible(child)
         );
-        const childrenWithActionBtn = directChildren.filter((child) =>
-          child.matches('[role="button"], button')
+        const interactiveChildren = directChildren.filter(hasInteractiveChild);
+        const childrenWithActionBtn = interactiveChildren.filter((child) =>
+          child.matches(INTERACTIVE_SELECTOR)
             ? isActionButtonText(child)
             : Boolean(
-                Array.from(child.querySelectorAll<HTMLElement>('[role="button"], button')).some(
+                Array.from(child.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR)).some(
                   isActionButtonText
                 )
               )
         );
 
-        if (childrenWithActionBtn.length >= 2) {
-          const lastSlot = directChildren[directChildren.length - 1] ?? btn;
-          const refBtn =
-            (lastSlot.matches('[role="button"], button')
-              ? lastSlot
-              : lastSlot.querySelector<HTMLElement>('[role="button"], button')) ?? btn;
+        const isRowMatch =
+          childrenWithActionBtn.length >= 2 ||
+          (childrenWithActionBtn.length >= 1 &&
+            interactiveChildren.length >= 2 &&
+            interactiveChildren.length <= 4 &&
+            childrenSitOnSingleHorizontalRow(interactiveChildren));
+
+        if (isRowMatch) {
+          const lastSlot = interactiveChildren[interactiveChildren.length - 1] ?? btn;
+          const refBtn = getInteractiveTarget(lastSlot) ?? btn;
           const gapRaw = parseFloat(cs.columnGap || cs.gap || '0');
           return {
             row: cur,
             referenceButton: refBtn,
             referenceSlot: lastSlot,
             usesFlexGap: Number.isFinite(gapRaw) && gapRaw > 0,
+            isGridRow: isGrid,
+            siblingCount: interactiveChildren.length,
           };
         }
       }
@@ -275,7 +304,7 @@ function readButtonStyle(refBtn: HTMLElement, usesFlexGap: boolean, refSlot: HTM
       detectedBg ??
       (isDarkSurface ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)'),
     color: textColor || (isDarkSurface ? '#e4e6eb' : '#050505'),
-    fontFamily: textCs.fontFamily || cs.fontFamily || 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+    fontFamily: textCs.fontFamily || cs.fontFamily || DS_FONT_FAMILY,
     fontSize: textCs.fontSize || cs.fontSize || '14px',
     fontWeight: textCs.fontWeight || cs.fontWeight || '600',
     hoverBg: isDarkSurface ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.1)',
@@ -285,36 +314,23 @@ function readButtonStyle(refBtn: HTMLElement, usesFlexGap: boolean, refSlot: HTM
 }
 
 function getInlineBaseBg(styleSnap: ButtonStyleSnapshot, mode: 'on' | 'global_off' | 'off' | 'paused'): string {
-  if (mode === 'off') {
-    return styleSnap.isDarkSurface
-      ? 'rgba(240, 40, 73, 0.16)'
-      : 'rgba(240, 40, 73, 0.1)';
-  }
-  if (mode === 'paused') {
-    return styleSnap.isDarkSurface
-      ? 'rgba(247, 185, 40, 0.16)'
-      : 'rgba(247, 185, 40, 0.14)';
-  }
+  const palette = styleSnap.isDarkSurface ? DS_TOKENS.dark : DS_TOKENS.light;
+  if (mode === 'off') return palette.redOverlayBg;
+  if (mode === 'paused') return palette.amberOverlayBg;
   return styleSnap.backgroundColor;
 }
 
 function getInlineHoverBg(styleSnap: ButtonStyleSnapshot, mode: 'on' | 'global_off' | 'off' | 'paused'): string {
-  if (mode === 'off') {
-    return styleSnap.isDarkSurface
-      ? 'rgba(240, 40, 73, 0.25)'
-      : 'rgba(240, 40, 73, 0.16)';
-  }
-  if (mode === 'paused') {
-    return styleSnap.isDarkSurface
-      ? 'rgba(247, 185, 40, 0.25)'
-      : 'rgba(247, 185, 40, 0.22)';
-  }
+  const palette = styleSnap.isDarkSurface ? DS_TOKENS.dark : DS_TOKENS.light;
+  if (mode === 'off') return palette.redOverlayHoverBg;
+  if (mode === 'paused') return palette.amberOverlayHoverBg;
   return styleSnap.hoverBg;
 }
 
 export class ThreadToggleOverlay {
   private fallbackContainer: HTMLDivElement | null = null;
   private entries = new Map<string, ToggleEntry>();
+  private gridOriginalCols = new WeakMap<HTMLElement, string>();
   private rafId: number | null = null;
   private observer: MutationObserver | null = null;
   private pollTimer: number | null = null;
@@ -394,6 +410,7 @@ export class ThreadToggleOverlay {
     window.removeEventListener('scroll', this.onReposition, { capture: true });
 
     for (const entry of this.entries.values()) {
+      this.restoreGridRow(entry.attachedRow);
       entry.wrapper.remove();
     }
     this.entries.clear();
@@ -407,6 +424,25 @@ export class ThreadToggleOverlay {
   public refresh(): void {
     if (!this.started) return;
     this.scheduleSync();
+  }
+
+  private applyGridRow(row: HTMLElement, siblingCount: number): void {
+    if (!this.gridOriginalCols.has(row)) {
+      this.gridOriginalCols.set(row, row.style.gridTemplateColumns);
+    }
+    const desired = `repeat(${siblingCount}, minmax(0px, 1fr)) auto`;
+    if (
+      row.style.gridTemplateColumns !== desired &&
+      row.style.gridTemplateColumns !== `repeat(${siblingCount}, minmax(0, 1fr)) auto`
+    ) {
+      row.style.gridTemplateColumns = desired;
+    }
+  }
+
+  private restoreGridRow(row?: HTMLElement): void {
+    if (!row || !this.gridOriginalCols.has(row)) return;
+    row.style.gridTemplateColumns = this.gridOriginalCols.get(row) ?? '';
+    this.gridOriginalCols.delete(row);
   }
 
   private ensureFallbackContainer(): HTMLDivElement | null {
@@ -540,10 +576,14 @@ export class ThreadToggleOverlay {
       btn.style.backgroundColor = getInlineBaseBg(entry.styleSnap, vMode);
     });
 
-    btn.addEventListener('focus-visible', () => {
-      btn.style.outline = entry.styleSnap.isDarkSurface
-        ? '2px solid rgba(69, 153, 255, 0.75)'
-        : '2px solid rgba(8, 102, 255, 0.65)';
+    btn.addEventListener('focus', () => {
+      try {
+        if (!btn.matches(':focus-visible')) return;
+      } catch {
+        // segue exibindo foco se seletor não suportado
+      }
+      const palette = entry.styleSnap.isDarkSurface ? DS_TOKENS.dark : DS_TOKENS.light;
+      btn.style.outline = `2px solid ${palette.focusRing}`;
       btn.style.outlineOffset = '1px';
     });
 
@@ -591,8 +631,8 @@ export class ThreadToggleOverlay {
         fontSize: '12px',
         fontWeight: '600',
         boxShadow: styleSnap.isDarkSurface
-          ? '0 2px 8px rgba(0, 0, 0, 0.35)'
-          : '0 2px 8px rgba(0, 0, 0, 0.14)',
+          ? DS_TOKENS.dark.shadowFloating
+          : DS_TOKENS.light.shadowFloating,
       });
     }
   }
@@ -618,8 +658,10 @@ export class ThreadToggleOverlay {
         ? entry.meta.buyerName
         : 'esta conversa';
 
+    const palette = entry.styleSnap.isDarkSurface ? DS_TOKENS.dark : DS_TOKENS.light;
+
     if (vMode === 'off') {
-      entry.dot.style.backgroundColor = '#f02849';
+      entry.dot.style.backgroundColor = palette.red;
       entry.label.textContent = entry.compact ? 'IA off' : 'IA desligada';
       entry.button.style.opacity = '0.95';
       entry.button.title = `Respostas de IA desligadas para ${who}. Clique para ligar.`;
@@ -632,7 +674,7 @@ export class ThreadToggleOverlay {
         hour: '2-digit',
         minute: '2-digit',
       });
-      entry.dot.style.backgroundColor = '#f7b928';
+      entry.dot.style.backgroundColor = palette.amber;
       entry.label.textContent = entry.compact ? 'Pausa' : 'IA pausada';
       entry.button.style.opacity = '0.95';
       entry.button.title = `IA pausada automaticamente até ${untilLabel} (você respondeu manualmente). Clique para reativar.`;
@@ -641,12 +683,12 @@ export class ThreadToggleOverlay {
     }
 
     if (vMode === 'on') {
-      entry.dot.style.backgroundColor = '#31a24c';
+      entry.dot.style.backgroundColor = palette.green;
       entry.label.textContent = entry.compact ? 'IA' : 'IA ativa';
       entry.button.style.opacity = '1';
       entry.button.title = `Respostas de IA ligadas para ${who}. Clique para desligar.`;
     } else {
-      entry.dot.style.backgroundColor = entry.styleSnap.isDarkSurface ? '#b0b3b8' : '#65676b';
+      entry.dot.style.backgroundColor = palette.textSecondary;
       entry.label.textContent = entry.compact ? 'IA' : 'IA ativa';
       entry.button.style.opacity = '0.82';
       entry.button.title = `IA habilitada para ${who} (automação global pausada). Clique para desligar nesta conversa.`;
@@ -673,7 +715,6 @@ export class ThreadToggleOverlay {
     const threadStates = this.callbacks.getThreadStates();
     const globalEnabled = this.callbacks.isGlobalEnabled();
     const panes = findAllChatPanes(document, overrides);
-    const mainRoot = document.querySelector<HTMLElement>('div[role="main"]');
     const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
     const vh = window.innerHeight || document.documentElement.clientHeight || 800;
 
@@ -687,7 +728,7 @@ export class ThreadToggleOverlay {
       }
 
       const meta = extractPaneHeaderMeta(document, location.href, pane, composer, overrides);
-      if (!meta.isMarketplace) continue;
+      if (!meta.isMarketplace || meta.marketplaceRole === 'buyer') continue;
       if (activeIds.has(meta.threadId)) continue;
       activeIds.add(meta.threadId);
 
@@ -702,6 +743,7 @@ export class ThreadToggleOverlay {
 
       let entry = this.entries.get(meta.threadId);
       if (entry && entry.mode !== desiredMode) {
+        this.restoreGridRow(entry.attachedRow);
         entry.wrapper.remove();
         this.entries.delete(meta.threadId);
         entry = undefined;
@@ -715,21 +757,27 @@ export class ThreadToggleOverlay {
         entry.wrapper.setAttribute('data-thread-id', meta.threadId);
         this.applyButtonGeometry(entry, styleSnap, compact);
       }
+      entry.wrapper.setAttribute('data-fb-autoreply-toggle-mode', desiredMode);
 
       if (desiredMode === 'inline' && actionRow) {
+        if (entry.attachedRow && entry.attachedRow !== actionRow.row) {
+          this.restoreGridRow(entry.attachedRow);
+        }
+        if (actionRow.isGridRow) {
+          this.applyGridRow(actionRow.row, actionRow.siblingCount);
+        }
         if (entry.attachedRow !== actionRow.row || entry.wrapper.parentElement !== actionRow.row) {
           actionRow.row.appendChild(entry.wrapper);
           entry.attachedRow = actionRow.row;
         }
       } else {
+        this.restoreGridRow(entry.attachedRow);
         const container = this.ensureFallbackContainer();
         if (container && entry.wrapper.parentElement !== container) {
           container.appendChild(entry.wrapper);
           entry.attachedRow = undefined;
         }
-        const isFloating =
-          pane.getAttribute('role') === 'dialog' ||
-          Boolean(mainRoot && pane !== document.body && !mainRoot.contains(pane));
+        const isFloating = isFloatingChatPane(document, pane);
         const btnWidth = entry.wrapper.offsetWidth || 64;
         const rightOffset = isFloating ? 10 : 56;
         const topOffset = isFloating ? 52 : 14;
@@ -755,6 +803,7 @@ export class ThreadToggleOverlay {
 
     for (const [threadId, entry] of this.entries.entries()) {
       if (!activeIds.has(threadId)) {
+        this.restoreGridRow(entry.attachedRow);
         entry.wrapper.remove();
         this.entries.delete(threadId);
       }

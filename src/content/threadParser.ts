@@ -1,12 +1,14 @@
 import { extractListingId } from '../core/productMatcher';
 import { buildExtensionSentKey } from '../core/styleCollector';
 import { fastStableHash } from '../shared/hash';
-import type { ChatMessage, SelectorOverrides, ThreadSnapshot } from '../shared/types';
+import type { ChatMessage, MarketplaceUserRole, SelectorOverrides, ThreadSnapshot } from '../shared/types';
 import { detectMarketplaceThread } from './marketplaceGuard';
 import {
   findActiveChatPane,
   findAllChatPanes,
   findMessageContainer,
+  isFloatingChatPane,
+  parseRgb,
   queryFirstByKey,
 } from './selectors';
 
@@ -159,12 +161,6 @@ function parseHeaderMetadata(
     listingId,
     listingPriceText,
   };
-}
-
-function parseRgb(bg: string): [number, number, number, number] | null {
-  const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
-  if (!m) return null;
-  return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1];
 }
 
 function getExactTextRect(el: HTMLElement): DOMRect | null {
@@ -416,7 +412,7 @@ function extractMessageTextFromRow(
   listingTitle: string,
   buyerName: string
 ): { text: string; hasMedia: boolean; primaryTextNode: HTMLElement | null } {
-  const hasMedia = Boolean(row.querySelector(MEDIA_ARIA_SELECTOR));
+  const hasMedia = row.matches(MEDIA_ARIA_SELECTOR) || Boolean(row.querySelector(MEDIA_ARIA_SELECTOR));
 
   const textNodes = Array.from(row.querySelectorAll<HTMLElement>('div[dir="auto"], span[dir="auto"]'));
   const collected: string[] = [];
@@ -467,7 +463,13 @@ function extractMessagesFromContainer(
     );
     if (!text && !hasMedia) continue;
 
-    const classified = classifyElementRole(primaryTextNode ?? row, container, buyerName);
+    const primaryMediaNode =
+      !primaryTextNode && hasMedia ? row.querySelector<HTMLElement>(MEDIA_ARIA_SELECTOR) : null;
+    const classified = classifyElementRole(
+      primaryTextNode ?? primaryMediaNode ?? row,
+      container,
+      buyerName
+    );
     if (!classified.role) continue;
 
     messages.push({
@@ -535,12 +537,7 @@ function resolvePaneThreadId(
     };
   }
 
-  const mainRoot = doc.querySelector<HTMLElement>('div[role="main"]');
-  const isFloatingPopup =
-    chatPane.getAttribute('role') === 'dialog' ||
-    Boolean(mainRoot && chatPane !== doc.body && !mainRoot.contains(chatPane));
-
-  if (isFloatingPopup) {
+  if (isFloatingChatPane(doc, chatPane)) {
     return {
       threadId: `thread_${fastStableHash(fallbackKey)}`,
       threadUrl: url,
@@ -558,6 +555,8 @@ export interface PaneHeaderMeta {
   threadUrl: string;
   isMarketplace: boolean;
   marketplaceSignal: string;
+  marketplaceRole: MarketplaceUserRole;
+  marketplaceRoleSignal: string;
   listingId?: string;
   listingTitle: string;
   listingPriceText?: string;
@@ -584,6 +583,8 @@ export function extractPaneHeaderMeta(
     threadUrl,
     isMarketplace: mkt.isMarketplace,
     marketplaceSignal: mkt.signal,
+    marketplaceRole: mkt.userRole,
+    marketplaceRoleSignal: mkt.roleSignal,
     listingId: meta.listingId,
     listingTitle: meta.listingTitle,
     listingPriceText: meta.listingPriceText,
@@ -599,14 +600,7 @@ function extractSnapshotForPane(
   overrides?: SelectorOverrides,
   maxMessages = 14
 ): ThreadSnapshot {
-  const mkt = detectMarketplaceThread(doc, url, overrides, chatPane);
-  const meta = parseHeaderMetadata(doc, chatPane, composer, overrides);
-  const { threadId, threadUrl } = resolvePaneThreadId(
-    doc,
-    url,
-    chatPane,
-    `${meta.buyerName}|${meta.listingId || meta.listingTitle}`
-  );
+  const meta = extractPaneHeaderMeta(doc, url, chatPane, composer, overrides);
 
   const container = findMessageContainer(doc, overrides, chatPane, composer) ?? chatPane;
   const allMessages = extractMessagesFromContainer(
@@ -645,7 +639,7 @@ function extractSnapshotForPane(
   const lastBuyerMessageHash =
     trailingBuyerMessages.length > 0
       ? fastStableHash(
-          `${threadId}|buyer|${trailingBuyerMessages
+          `${meta.threadId}|buyer|${trailingBuyerMessages
             .map((m) => `${m.text.trim().toLowerCase()}:${Boolean(m.hasMedia)}`)
             .join('|')}`
         )
@@ -653,14 +647,16 @@ function extractSnapshotForPane(
 
   const lastSellerMsg = [...slicedMessages].reverse().find((m) => m.role === 'seller');
   const lastSellerMessageHash = lastSellerMsg
-    ? buildExtensionSentKey(threadId, lastSellerMsg.text)
+    ? buildExtensionSentKey(meta.threadId, lastSellerMsg.text)
     : undefined;
 
   return {
-    threadId,
-    threadUrl,
-    isMarketplace: mkt.isMarketplace,
-    marketplaceSignal: mkt.signal,
+    threadId: meta.threadId,
+    threadUrl: meta.threadUrl,
+    isMarketplace: meta.isMarketplace,
+    marketplaceSignal: meta.marketplaceSignal,
+    marketplaceRole: meta.marketplaceRole,
+    marketplaceRoleSignal: meta.marketplaceRoleSignal,
     listingId: meta.listingId,
     listingTitle: meta.listingTitle,
     listingPriceText: meta.listingPriceText,
@@ -718,6 +714,8 @@ export function extractThreadSnapshot(
       threadUrl: url,
       isMarketplace: mkt.isMarketplace,
       marketplaceSignal: mkt.signal,
+      marketplaceRole: mkt.userRole,
+      marketplaceRoleSignal: mkt.roleSignal,
       listingTitle: 'Nenhuma conversa aberta',
       buyerName: 'Comprador',
       messages: [],
