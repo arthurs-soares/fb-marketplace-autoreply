@@ -50,6 +50,11 @@ interface ToggleEntry {
   compact: boolean;
   styleSnap: ButtonStyleSnapshot;
   attachedRow?: HTMLElement;
+  isHovered: boolean;
+  lastGeometryKey: string;
+  lastVisualKey: string;
+  lastPositionKey: string;
+  inlineMissCount: number;
 }
 
 const FALLBACK_OVERLAY_ATTR = 'data-fb-autoreply-thread-toggles';
@@ -165,7 +170,8 @@ function childrenSitOnSingleHorizontalRow(children: HTMLElement[]): boolean {
  */
 function findActionButtonsRow(
   chatPane: HTMLElement,
-  composer: HTMLElement
+  composer: HTMLElement,
+  blockedRows?: WeakSet<HTMLElement>
 ): ActionRowMatch | null {
   const candidates = Array.from(
     chatPane.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR)
@@ -194,6 +200,10 @@ function findActionButtonsRow(
     let cur: HTMLElement | null = btn.parentElement;
     for (let depth = 0; depth < 6 && cur && cur !== chatPane; depth++) {
       if (cur.contains(composer)) break;
+      if (blockedRows?.has(cur)) {
+        cur = cur.parentElement;
+        continue;
+      }
       const rowRect = cur.getBoundingClientRect();
       if (rowRect.height > 76 || rowRect.width < Math.min(180, paneRect.width * 0.5)) {
         cur = cur.parentElement;
@@ -327,10 +337,43 @@ function getInlineHoverBg(styleSnap: ButtonStyleSnapshot, mode: 'on' | 'global_o
   return styleSnap.hoverBg;
 }
 
+interface SavedStyleProp {
+  value: string;
+  priority: string;
+}
+
+interface SavedRowLayout {
+  flexWrap: SavedStyleProp;
+  alignItems: SavedStyleProp;
+  gridTemplateColumns: SavedStyleProp;
+  slots: Array<{
+    el: HTMLElement;
+    minWidth: SavedStyleProp;
+    flexShrink: SavedStyleProp;
+    flexBasis: SavedStyleProp;
+  }>;
+}
+
+function readSavedProp(el: HTMLElement, prop: string): SavedStyleProp {
+  return {
+    value: el.style.getPropertyValue(prop),
+    priority: el.style.getPropertyPriority(prop),
+  };
+}
+
+function restoreSavedProp(el: HTMLElement, prop: string, saved: SavedStyleProp): void {
+  if (saved.value) {
+    el.style.setProperty(prop, saved.value, saved.priority);
+  } else {
+    el.style.removeProperty(prop);
+  }
+}
+
 export class ThreadToggleOverlay {
   private fallbackContainer: HTMLDivElement | null = null;
   private entries = new Map<string, ToggleEntry>();
-  private gridOriginalCols = new WeakMap<HTMLElement, string>();
+  private savedRowLayouts = new WeakMap<HTMLElement, SavedRowLayout>();
+  private inlineBlockedRows = new WeakSet<HTMLElement>();
   private rafId: number | null = null;
   private observer: MutationObserver | null = null;
   private pollTimer: number | null = null;
@@ -355,18 +398,19 @@ export class ThreadToggleOverlay {
       }
       // Ignora mutações geradas apenas pelo próprio botão da extensão
       const onlyOwn = mutations.every((m) => {
-        const target = m.target as HTMLElement | null;
-        if (target?.closest?.(`[${TOGGLE_ATTR}], [${FALLBACK_OVERLAY_ATTR}]`)) {
+        const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
+        if (targetEl?.closest?.(`[${TOGGLE_ATTR}], [${FALLBACK_OVERLAY_ATTR}]`)) {
           return true;
         }
         const nodes = [...Array.from(m.addedNodes), ...Array.from(m.removedNodes)];
         return (
           nodes.length > 0 &&
-          nodes.every(
-            (n) =>
-              n instanceof HTMLElement &&
-              (n.hasAttribute(TOGGLE_ATTR) || n.hasAttribute(FALLBACK_OVERLAY_ATTR))
-          )
+          nodes.every((n) => {
+            if (n instanceof Element) {
+              return n.hasAttribute(TOGGLE_ATTR) || n.hasAttribute(FALLBACK_OVERLAY_ATTR);
+            }
+            return Boolean(n.parentElement?.closest?.(`[${TOGGLE_ATTR}], [${FALLBACK_OVERLAY_ATTR}]`));
+          })
         );
       });
       if (onlyOwn) return;
@@ -410,7 +454,7 @@ export class ThreadToggleOverlay {
     window.removeEventListener('scroll', this.onReposition, { capture: true });
 
     for (const entry of this.entries.values()) {
-      this.restoreGridRow(entry.attachedRow);
+      this.restoreInlineRowLayout(entry.attachedRow);
       entry.wrapper.remove();
     }
     this.entries.clear();
@@ -426,23 +470,82 @@ export class ThreadToggleOverlay {
     this.scheduleSync();
   }
 
-  private applyGridRow(row: HTMLElement, siblingCount: number): void {
-    if (!this.gridOriginalCols.has(row)) {
-      this.gridOriginalCols.set(row, row.style.gridTemplateColumns);
+  private applyInlineRowLayout(row: HTMLElement, isGridRow: boolean, siblingCount: number): void {
+    const nativeSlots = Array.from(row.children).filter(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement && !child.hasAttribute(TOGGLE_ATTR)
+    );
+
+    if (!this.savedRowLayouts.has(row)) {
+      this.savedRowLayouts.set(row, {
+        flexWrap: readSavedProp(row, 'flex-wrap'),
+        alignItems: readSavedProp(row, 'align-items'),
+        gridTemplateColumns: readSavedProp(row, 'grid-template-columns'),
+        slots: nativeSlots.map((el) => ({
+          el,
+          minWidth: readSavedProp(el, 'min-width'),
+          flexShrink: readSavedProp(el, 'flex-shrink'),
+          flexBasis: readSavedProp(el, 'flex-basis'),
+        })),
+      });
     }
-    const desired = `repeat(${siblingCount}, minmax(0px, 1fr)) auto`;
-    if (
-      row.style.gridTemplateColumns !== desired &&
-      row.style.gridTemplateColumns !== `repeat(${siblingCount}, minmax(0, 1fr)) auto`
-    ) {
-      row.style.gridTemplateColumns = desired;
+
+    if (row.style.getPropertyValue('align-items') !== 'center') {
+      row.style.setProperty('align-items', 'center', 'important');
+    }
+
+    if (isGridRow) {
+      const desired = `repeat(${siblingCount}, minmax(0px, 1fr)) auto`;
+      const cur = row.style.getPropertyValue('grid-template-columns');
+      if (
+        cur !== desired &&
+        cur !== `repeat(${siblingCount}, minmax(0, 1fr)) auto`
+      ) {
+        row.style.setProperty('grid-template-columns', desired, 'important');
+      }
+      for (const slot of nativeSlots) {
+        if (slot.style.getPropertyValue('min-width') !== '0px' && slot.style.getPropertyValue('min-width') !== '0') {
+          slot.style.setProperty('min-width', '0', 'important');
+        }
+      }
+    } else {
+      if (row.style.getPropertyValue('flex-wrap') !== 'nowrap') {
+        row.style.setProperty('flex-wrap', 'nowrap', 'important');
+      }
+      for (const slot of nativeSlots) {
+        if (slot.style.getPropertyValue('min-width') !== '0px' && slot.style.getPropertyValue('min-width') !== '0') {
+          slot.style.setProperty('min-width', '0', 'important');
+        }
+        if (slot.style.getPropertyValue('flex-shrink') !== '1') {
+          slot.style.setProperty('flex-shrink', '1', 'important');
+        }
+        const computedBasis =
+          typeof window !== 'undefined' && window.getComputedStyle
+            ? window.getComputedStyle(slot).flexBasis
+            : '';
+        if (computedBasis && computedBasis.endsWith('%')) {
+          const pct = parseFloat(computedBasis);
+          if (Number.isFinite(pct) && pct >= 40 && pct <= 60) {
+            slot.style.setProperty('flex-basis', '0px', 'important');
+          }
+        }
+      }
     }
   }
 
-  private restoreGridRow(row?: HTMLElement): void {
-    if (!row || !this.gridOriginalCols.has(row)) return;
-    row.style.gridTemplateColumns = this.gridOriginalCols.get(row) ?? '';
-    this.gridOriginalCols.delete(row);
+  private restoreInlineRowLayout(row?: HTMLElement): void {
+    if (!row) return;
+    const saved = this.savedRowLayouts.get(row);
+    if (!saved) return;
+    restoreSavedProp(row, 'flex-wrap', saved.flexWrap);
+    restoreSavedProp(row, 'align-items', saved.alignItems);
+    restoreSavedProp(row, 'grid-template-columns', saved.gridTemplateColumns);
+    for (const slot of saved.slots) {
+      restoreSavedProp(slot.el, 'min-width', slot.minWidth);
+      restoreSavedProp(slot.el, 'flex-shrink', slot.flexShrink);
+      restoreSavedProp(slot.el, 'flex-basis', slot.flexBasis);
+    }
+    this.savedRowLayouts.delete(row);
   }
 
   private ensureFallbackContainer(): HTMLDivElement | null {
@@ -486,7 +589,8 @@ export class ThreadToggleOverlay {
     wrapper.setAttribute('data-thread-id', meta.threadId);
     Object.assign(wrapper.style, {
       display: 'inline-flex',
-      alignItems: 'stretch',
+      alignItems: 'center',
+      alignSelf: 'center',
       flex: '0 0 auto',
       flexShrink: '0',
       boxSizing: 'border-box',
@@ -536,6 +640,11 @@ export class ThreadToggleOverlay {
       currentOn: true,
       compact,
       styleSnap,
+      isHovered: false,
+      lastGeometryKey: '',
+      lastVisualKey: '',
+      lastPositionKey: '',
+      inlineMissCount: 0,
     };
 
     this.applyButtonGeometry(entry, styleSnap, compact);
@@ -558,6 +667,7 @@ export class ThreadToggleOverlay {
     });
 
     btn.addEventListener('mouseenter', () => {
+      entry.isHovered = true;
       const ts = this.callbacks.getThreadStates()[entry.meta.threadId];
       const vMode = this.getVisualMode({
         aiDisabled: Boolean(ts?.aiDisabled),
@@ -568,6 +678,7 @@ export class ThreadToggleOverlay {
     });
 
     btn.addEventListener('mouseleave', () => {
+      entry.isHovered = false;
       const ts = this.callbacks.getThreadStates()[entry.meta.threadId];
       const vMode = this.getVisualMode({
         aiDisabled: Boolean(ts?.aiDisabled),
@@ -603,6 +714,20 @@ export class ThreadToggleOverlay {
     entry.styleSnap = styleSnap;
     entry.compact = compact;
 
+    const geometryKey = [
+      entry.mode,
+      compact ? '1' : '0',
+      styleSnap.height,
+      styleSnap.borderRadius,
+      styleSnap.fontFamily,
+      styleSnap.fontSize,
+      styleSnap.fontWeight,
+      styleSnap.isDarkSurface ? 'd' : 'l',
+      String(styleSnap.gapBeforePx),
+    ].join('|');
+    if (entry.lastGeometryKey === geometryKey) return;
+    entry.lastGeometryKey = geometryKey;
+
     if (entry.mode === 'inline') {
       Object.assign(entry.wrapper.style, {
         position: 'static',
@@ -613,9 +738,10 @@ export class ThreadToggleOverlay {
       Object.assign(entry.button.style, {
         height: styleSnap.height,
         borderRadius: styleSnap.borderRadius,
-        padding: compact ? '0 10px' : '0 12px',
+        padding: compact ? '0 8px' : '0 12px',
+        gap: compact ? '5px' : '6px',
         fontFamily: styleSnap.fontFamily,
-        fontSize: compact ? '13px' : styleSnap.fontSize,
+        fontSize: compact ? '12px' : styleSnap.fontSize,
         fontWeight: styleSnap.fontWeight,
         boxShadow: 'none',
       });
@@ -650,14 +776,39 @@ export class ThreadToggleOverlay {
     const isOn = vMode === 'on' || vMode === 'global_off';
     entry.currentOn = isOn;
 
-    entry.button.setAttribute('aria-checked', String(isOn));
-    entry.button.style.backgroundColor = getInlineBaseBg(entry.styleSnap, vMode);
-    entry.button.style.color = entry.styleSnap.color;
-
     const who =
       entry.meta.buyerName && entry.meta.buyerName !== 'Comprador'
         ? entry.meta.buyerName
         : 'esta conversa';
+
+    const untilLabel =
+      vMode === 'paused' && opts.humanPausedUntil
+        ? new Date(opts.humanPausedUntil).toLocaleTimeString('pt-BR', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : '';
+
+    const bgColor = entry.isHovered
+      ? getInlineHoverBg(entry.styleSnap, vMode)
+      : getInlineBaseBg(entry.styleSnap, vMode);
+
+    const visualKey = [
+      vMode,
+      entry.compact ? '1' : '0',
+      who,
+      untilLabel,
+      bgColor,
+      entry.styleSnap.color,
+      entry.styleSnap.isDarkSurface ? 'd' : 'l',
+      entry.isHovered ? 'h' : '',
+    ].join('|');
+    if (entry.lastVisualKey === visualKey) return;
+    entry.lastVisualKey = visualKey;
+
+    entry.button.setAttribute('aria-checked', String(isOn));
+    entry.button.style.backgroundColor = bgColor;
+    entry.button.style.color = entry.styleSnap.color;
 
     const palette = entry.styleSnap.isDarkSurface ? DS_TOKENS.dark : DS_TOKENS.light;
 
@@ -671,10 +822,6 @@ export class ThreadToggleOverlay {
     }
 
     if (vMode === 'paused') {
-      const untilLabel = new Date(opts.humanPausedUntil!).toLocaleTimeString('pt-BR', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
       entry.dot.style.backgroundColor = palette.amber;
       entry.label.textContent = entry.compact ? 'Pausa' : 'IA pausada';
       entry.button.style.opacity = '0.95';
@@ -695,6 +842,34 @@ export class ThreadToggleOverlay {
       entry.button.title = `IA habilitada para ${who} (automação global pausada). Clique para desligar nesta conversa.`;
     }
     entry.button.setAttribute('aria-label', `Desligar respostas de IA para ${who}`);
+  }
+
+  private positionFloatingEntry(
+    entry: ToggleEntry,
+    pane: HTMLElement,
+    rect: DOMRect,
+    vw: number,
+    vh: number
+  ): void {
+    const isFloating = isFloatingChatPane(document, pane);
+    const btnWidth = entry.wrapper.offsetWidth || 64;
+    const rightOffset = isFloating ? 10 : 56;
+    const topOffset = isFloating ? 52 : 14;
+    const left = Math.round(
+      Math.max(
+        rect.left + 8,
+        Math.min(vw - btnWidth - 8, rect.right - btnWidth - rightOffset)
+      )
+    );
+    const top = Math.round(
+      Math.max(Math.max(8, rect.top + 8), Math.min(vh - 38, rect.top + topOffset))
+    );
+    const posKey = `${left},${top}`;
+    if (entry.lastPositionKey !== posKey) {
+      entry.wrapper.style.left = `${left}px`;
+      entry.wrapper.style.top = `${top}px`;
+      entry.lastPositionKey = posKey;
+    }
   }
 
   private scheduleSync(): void {
@@ -733,18 +908,34 @@ export class ThreadToggleOverlay {
       if (activeIds.has(meta.threadId)) continue;
       activeIds.add(meta.threadId);
 
-      const actionRow = findActionButtonsRow(pane, composer);
+      const actionRow = findActionButtonsRow(pane, composer, this.inlineBlockedRows);
       const compact = rect.width < 430;
 
       const styleSnap = actionRow
         ? readButtonStyle(actionRow.referenceButton, actionRow.usesFlexGap, actionRow.referenceSlot)
         : detectPageFallbackStyle(pane);
 
-      const desiredMode: 'inline' | 'floating' = actionRow ? 'inline' : 'floating';
-
       let entry = this.entries.get(meta.threadId);
+      let desiredMode: 'inline' | 'floating' = actionRow ? 'inline' : 'floating';
+
+      // Histerese: mantém botão inline se a barra ainda está conectada durante micro-rerenders/scroll
+      if (
+        !actionRow &&
+        entry?.mode === 'inline' &&
+        entry.attachedRow &&
+        entry.attachedRow.isConnected &&
+        pane.contains(entry.attachedRow) &&
+        !this.inlineBlockedRows.has(entry.attachedRow) &&
+        entry.inlineMissCount < 3
+      ) {
+        entry.inlineMissCount += 1;
+        desiredMode = 'inline';
+      } else if (actionRow && entry) {
+        entry.inlineMissCount = 0;
+      }
+
       if (entry && entry.mode !== desiredMode) {
-        this.restoreGridRow(entry.attachedRow);
+        this.restoreInlineRowLayout(entry.attachedRow);
         entry.wrapper.remove();
         this.entries.delete(meta.threadId);
         entry = undefined;
@@ -755,43 +946,58 @@ export class ThreadToggleOverlay {
         this.entries.set(meta.threadId, entry);
       } else {
         entry.meta = meta;
-        entry.wrapper.setAttribute('data-thread-id', meta.threadId);
-        this.applyButtonGeometry(entry, styleSnap, compact);
+        if (entry.wrapper.getAttribute('data-thread-id') !== meta.threadId) {
+          entry.wrapper.setAttribute('data-thread-id', meta.threadId);
+        }
+        // Não reescreve geometria/estilo com fallback quando está apenas aguardando histerese inline
+        if (desiredMode !== 'inline' || actionRow) {
+          this.applyButtonGeometry(entry, styleSnap, compact);
+        }
       }
-      entry.wrapper.setAttribute('data-fb-autoreply-toggle-mode', desiredMode);
+      if (entry.wrapper.getAttribute('data-fb-autoreply-toggle-mode') !== desiredMode) {
+        entry.wrapper.setAttribute('data-fb-autoreply-toggle-mode', desiredMode);
+      }
 
       if (desiredMode === 'inline' && actionRow) {
         if (entry.attachedRow && entry.attachedRow !== actionRow.row) {
-          this.restoreGridRow(entry.attachedRow);
+          this.restoreInlineRowLayout(entry.attachedRow);
         }
-        if (actionRow.isGridRow) {
-          this.applyGridRow(actionRow.row, actionRow.siblingCount);
-        }
-        if (entry.attachedRow !== actionRow.row || entry.wrapper.parentElement !== actionRow.row) {
+        const needsAttach =
+          entry.attachedRow !== actionRow.row || entry.wrapper.parentElement !== actionRow.row;
+        const beforeHeight = needsAttach ? actionRow.row.getBoundingClientRect().height : 0;
+
+        this.applyInlineRowLayout(actionRow.row, actionRow.isGridRow, actionRow.siblingCount);
+        if (needsAttach) {
           actionRow.row.appendChild(entry.wrapper);
           entry.attachedRow = actionRow.row;
+
+          // Evita loop de flicker: se mesmo com nowrap/min-width:0 a barra ainda crescer verticalmente,
+          // bloqueia inline nessa barra e muda definitivamente para modo floating.
+          const afterHeight = actionRow.row.getBoundingClientRect().height;
+          if (beforeHeight > 0 && afterHeight - beforeHeight > 4) {
+            this.restoreInlineRowLayout(actionRow.row);
+            entry.wrapper.remove();
+            this.inlineBlockedRows.add(actionRow.row);
+            this.entries.delete(meta.threadId);
+
+            entry = this.createEntry(meta, 'floating', compact, detectPageFallbackStyle(pane));
+            entry.wrapper.setAttribute('data-fb-autoreply-toggle-mode', 'floating');
+            this.entries.set(meta.threadId, entry);
+            const container = this.ensureFallbackContainer();
+            if (container) {
+              container.appendChild(entry.wrapper);
+            }
+            this.positionFloatingEntry(entry, pane, rect, vw, vh);
+          }
         }
-      } else {
-        this.restoreGridRow(entry.attachedRow);
+      } else if (desiredMode === 'floating') {
+        this.restoreInlineRowLayout(entry.attachedRow);
         const container = this.ensureFallbackContainer();
         if (container && entry.wrapper.parentElement !== container) {
           container.appendChild(entry.wrapper);
           entry.attachedRow = undefined;
         }
-        const isFloating = isFloatingChatPane(document, pane);
-        const btnWidth = entry.wrapper.offsetWidth || 64;
-        const rightOffset = isFloating ? 10 : 56;
-        const topOffset = isFloating ? 52 : 14;
-        const left = Math.max(
-          rect.left + 8,
-          Math.min(vw - btnWidth - 8, rect.right - btnWidth - rightOffset)
-        );
-        const top = Math.max(
-          Math.max(8, rect.top + 8),
-          Math.min(vh - 38, rect.top + topOffset)
-        );
-        entry.wrapper.style.left = `${Math.round(left)}px`;
-        entry.wrapper.style.top = `${Math.round(top)}px`;
+        this.positionFloatingEntry(entry, pane, rect, vw, vh);
       }
 
       const ts = threadStates[meta.threadId];
@@ -804,7 +1010,7 @@ export class ThreadToggleOverlay {
 
     for (const [threadId, entry] of this.entries.entries()) {
       if (!activeIds.has(threadId)) {
-        this.restoreGridRow(entry.attachedRow);
+        this.restoreInlineRowLayout(entry.attachedRow);
         entry.wrapper.remove();
         this.entries.delete(threadId);
       }
