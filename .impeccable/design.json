@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-19T21:45:00-03:00",
+  "title": "Design System: Marketplace AutoReply AI",
+  "extensions": {
+    "colorMeta": {
+      "canvas-light": { "role": "neutral", "displayName": "Canvas Light", "canonical": "#f0f2f5", "tonalRamp": ["#1d1f23", "#363a40", "#555a61", "#787d85", "#9ea3ab", "#c4c8cf", "#dfe2e6", "#f0f2f5"] },
+      "surface-light": { "role": "neutral", "displayName": "Surface Light", "canonical": "#ffffff", "tonalRamp": ["#1c1e21", "#3a3d42", "#60646b", "#8a8e94", "#b4b8bd", "#d7dadf", "#edeff2", "#ffffff"] },
+      "surface-alt-light": { "role": "neutral", "displayName": "Surface Alt Light", "canonical": "#f7f8fa", "tonalRamp": ["#1c1e22", "#383c42", "#595e66", "#7d828b", "#a5aab2", "#ccd0d6", "#e6e8ec", "#f7f8fa"] },
+      "input-light": { "role": "neutral", "displayName": "Input Light", "canonical": "#f0f2f5", "tonalRamp": ["#1d1f23", "#363a40", "#555a61", "#787d85", "#9ea3ab", "#c4c8cf", "#dfe2e6", "#f0f2f5"] },
+      "divider-light": { "role": "neutral", "displayName": "Divider Light", "canonical": "#ced0d4", "tonalRamp": ["#1f2124", "#3d4045", "#5f636a", "#83878e", "#a7abb1", "#ced0d4", "#e3e5e8", "#f3f4f6"] },
+      "divider-subtle-light": { "role": "neutral", "displayName": "Divider Subtle Light", "canonical": "#e4e6eb", "tonalRamp": ["#1f2125", "#3b3e45", "#5c606a", "#818691", "#a9aeb7", "#cbcfd6", "#e4e6eb", "#f4f5f7"] },
+      "text-primary-light": { "role": "neutral", "displayName": "Ink Primary", "canonical": "#050505", "tonalRamp": ["#050505", "#1c1c1c", "#3a3a3a", "#5c5c5c", "#828282", "#a8a8a8", "#cfcfcf", "#f0f0f0"] },
+      "text-secondary-light": { "role": "neutral", "displayName": "Ink Secondary", "canonical": "#65676b", "tonalRamp": ["#1a1b1d", "#333538", "#4e5054", "#65676b", "#8a8d92", "#b1b4b8", "#d6d8db", "#f0f1f3"] },
+      "canvas-dark": { "role": "neutral", "displayName": "Canvas Dark", "canonical": "#18191a", "tonalRamp": ["#111213", "#18191a", "#2b2d2f", "#45484b", "#65696e", "#8d9298", "#bac0c6", "#e7eaee"] },
+      "surface-dark": { "role": "neutral", "displayName": "Surface Dark", "canonical": "#242526", "tonalRamp": ["#141516", "#242526", "#37393b", "#505356", "#6f7378", "#94999f", "#bcc1c6", "#e8ebee"] },
+      "surface-alt-dark": { "role": "neutral", "displayName": "Surface Alt Dark", "canonical": "#2c2d2f", "tonalRamp": ["#171819", "#2c2d2f", "#414346", "#5a5d61", "#787c82", "#9ca0a6", "#c2c6cb", "#eaedf0"] },
+      "input-dark": { "role": "neutral", "displayName": "Input Dark", "canonical": "#3a3b3c", "tonalRamp": ["#1c1d1e", "#3a3b3c", "#505254", "#696c6f", "#86898d", "#a6aaae", "#c9ccd0", "#edeeef"] },
+      "divider-dark": { "role": "neutral", "displayName": "Divider Dark", "canonical": "#3e4042", "tonalRamp": ["#1e2021", "#3e4042", "#55585b", "#6e7175", "#8b8f94", "#aaafb4", "#cbd0d4", "#edeff1"] },
+      "divider-subtle-dark": { "role": "neutral", "displayName": "Divider Subtle Dark", "canonical": "#323436", "tonalRamp": ["#191a1c", "#323436", "#494c4f", "#63666a", "#81858a", "#a3a7ac", "#c7cbcf", "#ebedef"] },
+      "text-primary-dark": { "role": "neutral", "displayName": "Dark Ink Primary", "canonical": "#e4e6eb", "tonalRamp": ["#1e2024", "#383c43", "#585e68", "#7a818d", "#9ea5b0", "#c2c7d0", "#e4e6eb", "#f4f5f7"] },
+      "text-secondary-dark": { "role": "neutral", "displayName": "Dark Ink Secondary", "canonical": "#b0b3b8", "tonalRamp": ["#1c1e21", "#363a40", "#545860", "#767b83", "#989da4", "#b0b3b8", "#d4d7dc", "#f1f2f4"] },
+      "text-muted-dark": { "role": "neutral", "displayName": "Dark Ink Muted", "canonical": "#9a9da3", "tonalRamp": ["#1b1c1f", "#33363b", "#50545b", "#71757d", "#9a9da3", "#b8bbc0", "#d7d9dd", "#f1f2f4"] },
+      "messenger-blue": { "role": "primary", "displayName": "Messenger Blue", "canonical": "#0866ff", "tonalRamp": ["#042159", "#053999", "#064fd1", "#0866ff", "#3a87ff", "#6fa8ff", "#a9cbff", "#ebf5ff"] },
+      "messenger-blue-hover": { "role": "primary", "displayName": "Messenger Blue Hover", "canonical": "#075ce5", "tonalRamp": ["#041d4f", "#053388", "#0647ba", "#075ce5", "#357ef0", "#6aa1f7", "#a5c6fb", "#e8f1ff"] },
+      "messenger-blue-text-light": { "role": "primary", "displayName": "Blue Ink Light", "canonical": "#0064d1", "tonalRamp": ["#001f45", "#003675", "#004da3", "#0064d1", "#3184df", "#6ba6e8", "#abccf2", "#ebf5ff"] },
+      "messenger-blue-text-dark": { "role": "primary", "displayName": "Blue Ink Dark", "canonical": "#70b4ff", "tonalRamp": ["#0a2342", "#143d70", "#225ca1", "#387fd1", "#70b4ff", "#98c9ff", "#c1dfff", "#ebf5ff"] },
+      "active-tint-light": { "role": "primary", "displayName": "Active Tint Light", "canonical": "#ebf5ff", "tonalRamp": ["#0b2545", "#144272", "#205295", "#2c74b3", "#5c9ce6", "#8fc0f5", "#c2dffd", "#ebf5ff"] },
+      "active-tint-dark": { "role": "primary", "displayName": "Active Tint Dark", "canonical": "rgba(45, 136, 255, 0.2)", "tonalRamp": ["#0d213d", "#183963", "#26538f", "#2d88ff", "#5aa1ff", "#87bbff", "#b8d7ff", "#e8f2ff"] },
+      "success-green": { "role": "secondary", "displayName": "Success Green", "canonical": "#31a24c", "tonalRamp": ["#0f3318", "#185226", "#227536", "#31a24c", "#52b86a", "#7fcf91", "#b5e5c0", "#e7f6ec"] },
+      "success-soft-light": { "role": "secondary", "displayName": "Success Soft", "canonical": "#e7f6ec", "tonalRamp": ["#0f3318", "#185226", "#227536", "#31a24c", "#5ab870", "#8fd19f", "#c2e8cb", "#e7f6ec"] },
+      "success-text-light": { "role": "secondary", "displayName": "Success Ink Light", "canonical": "#1e7e34", "tonalRamp": ["#0c2f14", "#134a20", "#19662a", "#1e7e34", "#449b57", "#74b983", "#abd6b4", "#e7f6ec"] },
+      "success-text-dark": { "role": "secondary", "displayName": "Success Ink Dark", "canonical": "#6ce08a", "tonalRamp": ["#0f3318", "#19572a", "#26803f", "#3cb05b", "#6ce08a", "#94eaa9", "#bef3ca", "#e8faec"] },
+      "danger-red-light": { "role": "tertiary", "displayName": "Danger Red", "canonical": "#e41e3f", "tonalRamp": ["#470813", "#780d1f", "#ad142d", "#e41e3f", "#ec506a", "#f28194", "#f8b7c2", "#fce8ec"] },
+      "danger-red-badge-dark": { "role": "tertiary", "displayName": "Danger Badge Dark", "canonical": "#c81e3b", "tonalRamp": ["#3f0812", "#6c0e1e", "#9a152b", "#c81e3b", "#d94f66", "#e68092", "#f2b5bf", "#fce8ec"] },
+      "danger-soft-light": { "role": "tertiary", "displayName": "Danger Soft", "canonical": "#fce8ec", "tonalRamp": ["#470813", "#780d1f", "#ad142d", "#e41e3f", "#ec506a", "#f38c9e", "#f9c0ca", "#fce8ec"] },
+      "danger-text-light": { "role": "tertiary", "displayName": "Danger Ink Light", "canonical": "#c81e3b", "tonalRamp": ["#3f0812", "#6c0e1e", "#9a152b", "#c81e3b", "#d94f66", "#e68092", "#f2b5bf", "#fce8ec"] },
+      "danger-text-dark": { "role": "tertiary", "displayName": "Danger Ink Dark", "canonical": "#ff7a8f", "tonalRamp": ["#4d0b17", "#7d1226", "#b31b37", "#e63b5a", "#ff7a8f", "#ff9fad", "#ffc4cd", "#ffe8ec"] },
+      "warning-amber": { "role": "tertiary", "displayName": "Warning Amber", "canonical": "#d97706", "tonalRamp": ["#422102", "#703803", "#a35504", "#d97706", "#e59633", "#eeb76c", "#f6d8aa", "#fef5dc"] },
+      "warning-soft-light": { "role": "tertiary", "displayName": "Warning Soft", "canonical": "#fef5dc", "tonalRamp": ["#452800", "#734200", "#a66200", "#d98200", "#e9a23b", "#f3c375", "#fae0ae", "#fef5dc"] },
+      "warning-text-light": { "role": "tertiary", "displayName": "Warning Ink Light", "canonical": "#854d0e", "tonalRamp": ["#2f1a04", "#4d2c07", "#693c0a", "#854d0e", "#aa722f", "#c99b62", "#e4c9a3", "#fef5dc"] },
+      "warning-text-dark": { "role": "tertiary", "displayName": "Warning Ink Dark", "canonical": "#fcd364", "tonalRamp": ["#453304", "#705309", "#9e7714", "#d1a12a", "#fcd364", "#fde08e", "#feecbb", "#fff7e0"] },
+      "accent-purple-soft-light": { "role": "tertiary", "displayName": "Style Badge Soft", "canonical": "#f3e8ff", "tonalRamp": ["#2c0a4f", "#4a1285", "#6a1bb8", "#8b2ee0", "#ab62ea", "#c997f2", "#e3c9f9", "#f3e8ff"] },
+      "accent-purple-text-light": { "role": "tertiary", "displayName": "Style Ink Light", "canonical": "#7e22ce", "tonalRamp": ["#270942", "#42106e", "#5f189e", "#7e22ce", "#9f52dc", "#be84e8", "#dcbaef", "#f3e8ff"] },
+      "accent-purple-text-dark": { "role": "tertiary", "displayName": "Style Ink Dark", "canonical": "#d8b4fe", "tonalRamp": ["#2e124d", "#4d1f80", "#6e2eb5", "#944ce0", "#b882f2", "#d8b4fe", "#e8d2fe", "#f6edff"] }
+    },
+    "typographyMeta": {
+      "page-title": { "displayName": "Page Title", "purpose": "Títulos h2 de seções em Options." },
+      "brand-title": { "displayName": "Brand Title", "purpose": "Nome do produto na topbar." },
+      "metric-value": { "displayName": "Metric Value", "purpose": "Contadores principais do Popup." },
+      "card-title": { "displayName": "Card Title", "purpose": "Cabeçalhos h3 de cards e empty states." },
+      "nav-item": { "displayName": "Nav Item", "purpose": "Itens da barra lateral em Options." },
+      "body": { "displayName": "Body & Controls", "purpose": "Texto corrido, inputs, selects e botões padrão." },
+      "label": { "displayName": "Field Label", "purpose": "Rótulos de formulário e títulos curtos." },
+      "caption": { "displayName": "Caption", "purpose": "Hints, descrições e metadados secundários." },
+      "badge": { "displayName": "Badge", "purpose": "Pílulas de status e contadores compactos." }
+    },
+    "shadows": [
+      { "name": "card", "value": "0 1px 2px rgba(0, 0, 0, 0.1)", "purpose": "Elevação discreta de cards no claro." },
+      { "name": "topbar", "value": "0 2px 4px rgba(0, 0, 0, 0.08)", "purpose": "Separação da barra superior fixa." },
+      { "name": "popover", "value": "0 12px 28px 0 rgba(0, 0, 0, 0.2), 0 2px 4px 0 rgba(0, 0, 0, 0.1)", "purpose": "Menus suspensos e barras flutuantes." }
+    ],
+    "motion": [
+      { "name": "control-fast", "value": "120ms ease", "purpose": "Hover, foco e mudanças de estado de controles." },
+      { "name": "input-transition", "value": "140ms ease", "purpose": "Transição de fundo, borda e anel de foco em campos." },
+      { "name": "switch-slide", "value": "150ms ease", "purpose": "Movimento do thumb do Toggle." }
+    ],
+    "breakpoints": [
+      { "name": "popup", "value": "360px" },
+      { "name": "sidepanel-min", "value": "320px" },
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Ação principal por seção ou painel.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Salvar ajustes</button>",
+      "css": ".ds-btn-primary { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:none; border-radius:6px; padding:8px 14px; background:var(--fb-blue,#0866ff); color:#fff; font:600 13px/1 \"Segoe UI\",Helvetica,Arial,sans-serif; cursor:pointer; transition:background-color 120ms ease, transform 80ms ease; } .ds-btn-primary:hover { background:var(--fb-blue-hover,#075ce5); } .ds-btn-primary:active { transform:scale(0.985); } .ds-btn-primary:focus-visible { outline:2px solid var(--fb-focus-ring,rgba(8,102,255,0.55)); outline-offset:2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Ação auxiliar neutra.",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">Ajustes</button>",
+      "css": ".ds-btn-secondary { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:none; border-radius:6px; padding:8px 14px; background:var(--fb-secondary,#e4e6eb); color:var(--fb-text-primary,#050505); font:600 13px/1 \"Segoe UI\",Helvetica,Arial,sans-serif; cursor:pointer; transition:background-color 120ms ease, transform 80ms ease; } .ds-btn-secondary:hover { background:var(--fb-secondary-hover,#d8dadf); } .ds-btn-secondary:active { transform:scale(0.985); } .ds-btn-secondary:focus-visible { outline:2px solid var(--fb-focus-ring,rgba(8,102,255,0.55)); outline-offset:2px; }"
+    },
+    {
+      "name": "Tint Button",
+      "kind": "button",
+      "refersTo": "button-tint",
+      "description": "Ação de destaque suave (ex.: abrir Inbox, estudar com IA).",
+      "html": "<button class=\"ds-btn-tint\" type=\"button\">Abrir Inbox</button>",
+      "css": ".ds-btn-tint { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:none; border-radius:6px; padding:8px 12px; background:var(--fb-active,#ebf5ff); color:var(--fb-blue-text,#0064d1); font:600 13px/1 \"Segoe UI\",Helvetica,Arial,sans-serif; cursor:pointer; transition:background-color 120ms ease, transform 80ms ease; } .ds-btn-tint:hover { background:var(--fb-active-hover,#dbeafe); } .ds-btn-tint:active { transform:scale(0.985); } .ds-btn-tint:focus-visible { outline:2px solid var(--fb-focus-ring,rgba(8,102,255,0.55)); outline-offset:2px; }"
+    },
+    {
+      "name": "Warning Tint Button",
+      "kind": "button",
+      "refersTo": "button-warning-tint",
+      "description": "Cancelar coleta ou sincronização em andamento.",
+      "html": "<button class=\"ds-btn-warn\" type=\"button\">Cancelar coleta</button>",
+      "css": ".ds-btn-warn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:none; border-radius:6px; padding:8px 12px; background:var(--fb-amber-soft,#fef5dc); color:var(--fb-amber-text,#854d0e); font:600 13px/1 \"Segoe UI\",Helvetica,Arial,sans-serif; cursor:pointer; transition:filter 120ms ease, transform 80ms ease; } .ds-btn-warn:hover { filter:brightness(0.96); } .ds-btn-warn:active { transform:scale(0.985); } .ds-btn-warn:focus-visible { outline:2px solid var(--fb-focus-ring,rgba(8,102,255,0.55)); outline-offset:2px; }"
+    },
+    {
+      "name": "Danger Tint Button",
+      "kind": "button",
+      "refersTo": "button-danger-tint",
+      "description": "Remoção ou reset com destaque contido.",
+      "html": "<button class=\"ds-btn-danger\" type=\"button\">Remover</button>",
+      "css": ".ds-btn-danger { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:none; border-radius:6px; padding:6px 10px; background:var(--fb-red-soft,#fce8ec); color:var(--fb-red-text,#c81e3b); font:600 12px/1 \"Segoe UI\",Helvetica,Arial,sans-serif; cursor:pointer; transition:filter 120ms ease, transform 80ms ease; } .ds-btn-danger:hover { filter:brightness(0.96); } .ds-btn-danger:active { transform:scale(0.985); } .ds-btn-danger:focus-visible { outline:2px solid var(--fb-focus-ring,rgba(8,102,255,0.55)); outline-offset:2px; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Campo padrão de texto de 13px com foco azul.",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"Pinheiros, São Paulo - SP\" />",
+      "css": ".ds-input { width:100%; border:1px solid transparent; border-radius:8px; padding:8px 12px; background:var(--fb-input,#f0f2f5); color:var(--fb-text-primary,#050505); font:400 13px/1.35 \"Segoe UI\",Helvetica,Arial,sans-serif; transition:border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease; } .ds-input:hover { background:var(--fb-input-hover,#e4e6eb); } .ds-input:focus { outline:none; background:var(--fb-surface,#fff); border-color:var(--fb-blue,#0866ff); box-shadow:0 0 0 2px rgba(8,102,255,0.22); }"
+    },
+    {
+      "name": "Counter Badge",
+      "kind": "chip",
+      "refersTo": "badge-counter",
+      "description": "Contador de pendências em abas e métricas.",
+      "html": "<span class=\"ds-badge\">3</span>",
+      "css": ".ds-badge { display:inline-flex; align-items:center; justify-content:center; min-width:18px; border-radius:9999px; padding:3px 6px; background:var(--fb-red-badge,#e41e3f); color:#fff; font:700 11px/1 \"Segoe UI\",Helvetica,Arial,sans-serif; font-variant-numeric:tabular-nums; }"
+    },
+    {
+      "name": "Card Container",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Superfície principal de agrupamento.",
+      "html": "<div class=\"ds-card\"><strong>Inbox conectado</strong><p>Monitorando em tempo real</p></div>",
+      "css": ".ds-card { border-radius:8px; padding:16px 20px; background:var(--fb-surface,#fff); color:var(--fb-text-primary,#050505); border:1px solid rgba(228,230,235,0.75); box-shadow:0 1px 2px rgba(0,0,0,0.1); font:400 13px/1.45 \"Segoe UI\",Helvetica,Arial,sans-serif; } .ds-card strong { display:block; font-size:14px; font-weight:700; } .ds-card p { margin:4px 0 0; color:var(--fb-text-secondary,#65676b); font-size:12px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Native Messenger Console",
+    "overview": "O Marketplace AutoReply AI opera lado a lado com o Inbox real do Facebook Marketplace. Por isso a interface evita ornamentos, gradientes decorativos ou tipografias exibicionistas e abraça familiaridade operacional: superfícies limpas em duas camadas neutras, um único azul de ação, tipografia do sistema e feedback imediato em claro e escuro.\n\nA ambição de design aparece em precisão, contraste e ritmo previsível. Controles de mesma função compartilham exatamente o mesmo formato, tamanho de fonte (`13px`), foco visível e conjunto de estados em Popup, SidePanel, Options e overlays injetados no Facebook.",
+    "keyCharacteristics": [
+      "Superfícies neutras em camadas (`bg` → `surface` → `surface-alt`) sem gradientes decorativos.",
+      "Azul Messenger único para ações primárias, seleção ativa, foco e estado ligado.",
+      "Escala tipográfica fixa e compacta (razão ~1.15) voltada ao modo *Operate*.",
+      "Paridade total de contraste WCAG AA (≥ 4.5:1) entre temas claro e escuro.",
+      "Overlays injetados no Facebook sincronizados com os mesmos tokens canônicos."
+    ],
+    "rules": [
+      { "name": "The AA Contrast Rule", "body": "Todo texto normal, rótulo, badge pequeno e texto sobre superfície tintada deve manter contraste ≥ 4.5:1 tanto no tema claro quanto no escuro (`#854d0e` no âmbar claro, `#70b4ff` no azul ativo escuro e `#c81e3b` no badge vermelho escuro).", "section": "colors" },
+      { "name": "The State-Only Color Rule", "body": "Cores semânticas (verde, âmbar, vermelho, roxo) só indicam estado, alerta ou domínio; nunca decoram fundos vazios ou elementos inativos.", "section": "colors" },
+      { "name": "The Fixed Operate Scale Rule", "body": "Nenhum campo de formulário usa `text-xs` misturado com `text-[13px]`; todo controle de entrada compartilha `13px` e a escala inteira fica restrita aos degraus `11 / 12 / 13 / 14 / 15 / 17 / 20 / 22px`.", "section": "typography" }
+    ],
+    "dos": [
+      "Do declarar estilos base e classes `.fb-*` dentro de `@layer base` e `@layer components` para manter utilitários Tailwind sem `!important`.",
+      "Do associar todo `<Field>` ao seu controle usando `htmlFor`/`id` ou render-prop `(id) => ...`.",
+      "Do importar tokens de `src/shared/designTokens.ts` nos overlays do content script (e manter `PICKER_TOKENS` sincronizado em `listingPickerScript.ts`).",
+      "Do usar `tabular-nums` em contadores, preços, latências, horários e porcentagens.",
+      "Do usar ícones `lucide-react` em todos os empty states, botões só-ícone e ações de barra.",
+      "Do preservar feedback sutil de cor/opacidade em `prefers-reduced-motion: reduce`, removendo apenas pulsos e escalas."
+    ],
+    "donts": [
+      "Don't usar `!important` em classes de utilidade (`!rounded-*`, `hover:!bg-*`).",
+      "Don't misturar `text-xs` com `text-[13px]` em campos de formulário.",
+      "Don't usar caracteres Unicode (`—`, `•`) ou emojis no lugar de ícones de interface.",
+      "Don't usar texto cinza sobre fundos coloridos/tintados ou deixar pares abaixo de WCAG AA (4.5:1).",
+      "Don't adicionar gradientes decorativos, glassmorphism supérfluo ou animações de entrada coreografadas.",
+      "Don't aplicar `overflow-hidden` sem altura consistente entre abas causando salto horizontal de scrollbar."
+    ]
+  }
+}
