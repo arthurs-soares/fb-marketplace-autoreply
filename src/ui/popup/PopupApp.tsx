@@ -1,8 +1,14 @@
-import { ArrowUpRight, PanelRight, Settings } from 'lucide-react';
+import { ArrowUpRight, PanelRight, Settings, Sparkles, Store } from 'lucide-react';
 import { useState } from 'react';
 import { getActiveModelName, isProviderConfigured } from '../../core/ai/provider';
 import { appendLog } from '../../shared/storage';
-import { Notice, SegmentedControl, StatusDot, Toggle } from '../components/Primitives';
+import {
+  FacebookBrandMark,
+  Notice,
+  SegmentedControl,
+  StatusDot,
+  Toggle,
+} from '../components/Primitives';
 import { sendRuntimeMessage, useExtensionState } from '../hooks/useExtensionState';
 import { useSidePanelOpener } from '../utils/sidePanel';
 
@@ -53,26 +59,27 @@ export function PopupApp() {
 
   if (loading) {
     return (
-      <div className="flex h-60 w-[340px] items-center justify-center bg-[#0b0b0d] text-xs text-zinc-500">
+      <div className="flex h-60 w-[360px] items-center justify-center bg-fb-bg text-[13px] text-fb-secondary-text">
         Carregando...
       </div>
     );
   }
 
   return (
-    <div className="w-[340px] bg-[#0b0b0d] p-4 text-zinc-100 space-y-4">
-      {/* Header */}
-      <header className="flex items-center justify-between gap-3">
+    <div className="w-[360px] bg-fb-bg text-fb-primary">
+      {/* Cabeçalho estilo barra do Facebook */}
+      <header className="flex items-center justify-between gap-3 bg-fb-surface px-4 py-3 shadow-fb-topbar">
         <div className="flex items-center gap-2.5 min-w-0">
-          <StatusDot
-            tone={state.rules.enabled ? 'success' : 'neutral'}
+          <FacebookBrandMark
+            size="md"
+            statusTone={state.rules.enabled ? 'success' : 'neutral'}
             pulse={state.rules.enabled && state.watchdog.contentScriptAlive}
           />
           <div className="min-w-0">
-            <h1 className="truncate text-[13px] font-semibold tracking-tight text-zinc-100">
+            <h1 className="truncate text-[15px] font-bold leading-tight tracking-tight text-fb-primary">
               Marketplace AutoReply
             </h1>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[12px] text-fb-secondary-text">
               {state.rules.enabled
                 ? state.rules.mode === 'draft_only'
                   ? 'Ativo · Rascunho'
@@ -85,122 +92,157 @@ export function PopupApp() {
         <Toggle
           checked={state.rules.enabled}
           onChange={(v) => void setEnabled(v)}
-          accent="emerald"
+          accent="blue"
           ariaLabel={state.rules.enabled ? 'Pausar automação' : 'Ativar automação'}
         />
       </header>
 
-      {/* Mode selector */}
-      <SegmentedControl
-        value={state.rules.mode}
-        onChange={(v) => void setMode(v)}
-        options={[
-          { value: 'draft_only', label: 'Rascunho' },
-          { value: 'auto_with_triage', label: 'Automático' },
-        ]}
-      />
+      <div className="p-3.5 space-y-3">
+        {/* Seletor de modo */}
+        <div className="fb-card p-2">
+          <SegmentedControl
+            value={state.rules.mode}
+            onChange={(v) => void setMode(v)}
+            options={[
+              { value: 'draft_only', label: 'Rascunho' },
+              { value: 'auto_with_triage', label: 'Automático' },
+            ]}
+          />
+        </div>
 
-      {/* Minimal status rows */}
-      <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#121215]">
-        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <StatusDot tone={state.watchdog.contentScriptAlive ? 'success' : 'warning'} />
-            <div className="min-w-0">
-              <div className="truncate text-xs font-medium text-zinc-200">
-                {state.watchdog.contentScriptAlive
-                  ? 'Inbox conectado'
-                  : 'Inbox desconectado'}
+        {/* Status das conexões (lista estilo menu Facebook com ícones circulares) */}
+        <div className="fb-card divide-y divide-fb-divider-subtle overflow-hidden">
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                  state.watchdog.contentScriptAlive
+                    ? 'bg-fb-active text-fb-blue'
+                    : 'bg-fb-amber-soft text-fb-amber-text'
+                }`}
+              >
+                <Store className="h-4 w-4" />
               </div>
-              <div className="truncate text-[11px] text-zinc-500">
-                {state.watchdog.contentScriptAlive
-                  ? 'Monitorando em tempo real'
-                  : 'Abra o Marketplace Inbox'}
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <StatusDot tone={state.watchdog.contentScriptAlive ? 'success' : 'warning'} />
+                  <span className="truncate text-[13px] font-semibold text-fb-primary">
+                    {state.watchdog.contentScriptAlive
+                      ? 'Inbox conectado'
+                      : 'Inbox desconectado'}
+                  </span>
+                </div>
+                <div className="truncate text-[12px] text-fb-secondary-text">
+                  {state.watchdog.contentScriptAlive
+                    ? 'Monitorando em tempo real'
+                    : 'Abra o Marketplace Inbox'}
+                </div>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => sendRuntimeMessage({ type: 'OPEN_OR_FOCUS_MARKETPLACE' })}
+              className="fb-btn-tint shrink-0 px-2.5 py-1.5 text-[12px]"
+            >
+              Abrir
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
           </div>
 
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                  aiReady
+                    ? 'bg-fb-green-soft text-fb-green-text'
+                    : 'bg-fb-red-soft text-fb-red-text'
+                }`}
+              >
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <StatusDot tone={aiReady ? 'success' : 'danger'} />
+                  <span className="truncate text-[13px] font-semibold text-fb-primary">
+                    {providerLabel}
+                  </span>
+                </div>
+                <div className="truncate font-mono text-[11px] text-fb-secondary-text">
+                  {aiReady ? activeModel : 'Não conectado'}
+                </div>
+              </div>
+            </div>
+
+            {!aiReady && (
+              <button
+                type="button"
+                onClick={() => chrome.runtime.openOptionsPage()}
+                className="fb-btn-tint shrink-0 px-2.5 py-1.5 text-[12px]"
+              >
+                Conectar
+              </button>
+            )}
+          </div>
+        </div>
+
+        {(state.watchdog.lastError || panelError) && (
+          <Notice tone="error" onDismiss={panelError ? () => setPanelError(null) : undefined}>
+            <span className="line-clamp-2">{panelError ?? state.watchdog.lastError}</span>
+          </Notice>
+        )}
+
+        {/* Métricas */}
+        <div className="fb-card grid grid-cols-2 divide-x divide-fb-divider-subtle overflow-hidden">
+          <div className="px-3.5 py-3">
+            <div className="text-[12px] font-medium text-fb-secondary-text">Enviadas hoje</div>
+            <div className="mt-0.5 text-[22px] font-bold tracking-tight text-fb-primary tabular-nums">
+              {state.watchdog.sentTodayCount}
+            </div>
+          </div>
           <button
             type="button"
-            onClick={() => sendRuntimeMessage({ type: 'OPEN_OR_FOCUS_MARKETPLACE' })}
-            className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-zinc-400 transition hover:text-zinc-100"
+            aria-label={`Abrir ${pendingReviews} revisões pendentes no painel lateral`}
+            onClick={handleOpenSidePanel}
+            className="px-3.5 py-3 text-left transition hover:bg-fb-hover"
           >
-            Abrir
-            <ArrowUpRight className="h-3 w-3" />
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[12px] font-medium text-fb-secondary-text">Pendentes</span>
+              {pendingReviews > 0 && (
+                <span className="rounded-full bg-fb-red px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
+                  {pendingReviews}
+                </span>
+              )}
+            </div>
+            <div
+              className={`mt-0.5 text-[22px] font-bold tracking-tight tabular-nums ${
+                pendingReviews > 0 ? 'text-fb-red' : 'text-fb-primary'
+              }`}
+            >
+              {pendingReviews}
+            </div>
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <StatusDot tone={aiReady ? 'success' : 'danger'} />
-            <div className="min-w-0">
-              <div className="truncate text-xs font-medium text-zinc-200">{providerLabel}</div>
-              <div className="truncate font-mono text-[11px] text-zinc-500">
-                {aiReady ? activeModel : 'Não conectado'}
-              </div>
-            </div>
-          </div>
-
-          {!aiReady && (
-            <button
-              type="button"
-              onClick={() => chrome.runtime.openOptionsPage()}
-              className="shrink-0 text-[11px] font-medium text-zinc-200 underline underline-offset-2 transition hover:text-white"
-            >
-              Conectar
-            </button>
-          )}
-        </div>
-      </div>
-
-      {(state.watchdog.lastError || panelError) && (
-        <Notice tone="error" onDismiss={panelError ? () => setPanelError(null) : undefined}>
-          <span className="line-clamp-2">{panelError ?? state.watchdog.lastError}</span>
-        </Notice>
-      )}
-
-      {/* Metrics */}
-      <div className="grid grid-cols-2 divide-x divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#121215]">
-        <div className="px-3.5 py-3">
-          <div className="text-[11px] text-zinc-500">Enviadas hoje</div>
-          <div className="mt-0.5 text-xl font-semibold tracking-tight text-zinc-100 tabular-nums">
-            {state.watchdog.sentTodayCount}
-          </div>
-        </div>
-        <button
-          type="button"
-          aria-label={`Abrir ${pendingReviews} revisões pendentes no painel lateral`}
-          onClick={handleOpenSidePanel}
-          className="px-3.5 py-3 text-left transition hover:bg-white/[0.03]"
-        >
-          <div className="text-[11px] text-zinc-500">Pendentes</div>
-          <div
-            className={`mt-0.5 text-xl font-semibold tracking-tight tabular-nums ${
-              pendingReviews > 0 ? 'text-amber-300' : 'text-zinc-100'
-            }`}
+        {/* Ações */}
+        <div className="flex items-center gap-2 pt-0.5">
+          <button
+            type="button"
+            onClick={handleOpenSidePanel}
+            className="fb-btn-primary flex-1 px-3 py-2 text-[13px]"
           >
-            {pendingReviews}
-          </div>
-        </button>
-      </div>
-
-      {/* Actions */}
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={handleOpenSidePanel}
-          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-2 text-xs font-medium text-[#0b0b0d] transition hover:bg-white"
-        >
-          <PanelRight className="h-3.5 w-3.5" />
-          Painel lateral
-        </button>
-        <button
-          type="button"
-          onClick={() => chrome.runtime.openOptionsPage()}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121215] px-3 py-2 text-xs font-medium text-zinc-300 transition hover:border-white/[0.16] hover:text-zinc-100"
-        >
-          <Settings className="h-3.5 w-3.5" />
-          Ajustes
-        </button>
+            <PanelRight className="h-4 w-4" />
+            Painel lateral
+          </button>
+          <button
+            type="button"
+            onClick={() => chrome.runtime.openOptionsPage()}
+            className="fb-btn-secondary px-3.5 py-2 text-[13px]"
+          >
+            <Settings className="h-4 w-4" />
+            Ajustes
+          </button>
+        </div>
       </div>
     </div>
   );

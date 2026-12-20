@@ -187,6 +187,16 @@ export class InboxStyleScanner {
     if (typeof document === 'undefined' || !document.body) return;
     this.unmountOverlay();
 
+    let isDark = false;
+    if (typeof window !== 'undefined' && window.getComputedStyle) {
+      const bg = window.getComputedStyle(document.body).backgroundColor;
+      const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+      if (m && (m[4] === undefined || Number(m[4]) >= 0.2)) {
+        const lum = (0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3])) / 255;
+        isDark = lum < 0.5;
+      }
+    }
+
     const root = document.createElement('div');
     root.setAttribute('data-fb-autoreply-style-overlay', '1');
     Object.assign(root.style, {
@@ -198,15 +208,17 @@ export class InboxStyleScanner {
       alignItems: 'center',
       gap: '10px',
       padding: '10px 14px',
-      borderRadius: '12px',
-      background: 'rgba(11, 11, 13, 0.94)',
-      color: '#f4f4f5',
-      border: '1px solid rgba(255, 255, 255, 0.14)',
-      boxShadow: '0 10px 30px rgba(0, 0, 0, 0.45)',
-      fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '12px',
+      borderRadius: '10px',
+      background: isDark ? '#242526' : '#ffffff',
+      color: isDark ? '#e4e6eb' : '#050505',
+      border: isDark ? '1px solid #3e4042' : '1px solid #ced0d4',
+      boxShadow: isDark
+        ? '0 12px 28px rgba(0, 0, 0, 0.5), 0 2px 4px rgba(0, 0, 0, 0.3)'
+        : '0 12px 28px rgba(0, 0, 0, 0.18), 0 2px 4px rgba(0, 0, 0, 0.1)',
+      fontFamily: '"Segoe UI", Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif',
+      fontSize: '13px',
+      fontWeight: '500',
       lineHeight: '1.3',
-      backdropFilter: 'blur(8px)',
     });
 
     const dot = document.createElement('span');
@@ -214,7 +226,7 @@ export class InboxStyleScanner {
       width: '8px',
       height: '8px',
       borderRadius: '999px',
-      background: '#34d399',
+      background: '#0866ff',
       flexShrink: '0',
     });
 
@@ -226,12 +238,12 @@ export class InboxStyleScanner {
     stopBtn.textContent = 'Parar';
     Object.assign(stopBtn.style, {
       marginLeft: '4px',
-      padding: '4px 9px',
-      borderRadius: '7px',
-      border: '1px solid rgba(251, 191, 36, 0.35)',
-      background: 'rgba(251, 191, 36, 0.14)',
-      color: '#fde68a',
-      fontSize: '11px',
+      padding: '5px 10px',
+      borderRadius: '6px',
+      border: 'none',
+      background: isDark ? 'rgba(240, 40, 73, 0.2)' : '#fce8ec',
+      color: isDark ? '#ff7a8f' : '#c81e3b',
+      fontSize: '12px',
       fontWeight: '600',
       cursor: 'pointer',
     });

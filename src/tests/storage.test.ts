@@ -42,12 +42,12 @@ describe('storage (chrome.storage.local, backup e sanitização)', () => {
 
   it('carrega estado padrão e serializa chamadas concorrentes de updateState sem perder escritas', async () => {
     const initial = await loadState();
-    expect(initial.uiTheme).toBe('dark');
+    expect(initial.uiTheme).toBe('light');
     expect(initial.products).toEqual([]);
 
     await Promise.all([
       updateState((draft) => {
-        draft.uiTheme = 'light';
+        draft.uiTheme = 'dark';
       }),
       updateState((draft) => {
         draft.sellerProfile.sellerName = 'Arthur';
@@ -61,7 +61,7 @@ describe('storage (chrome.storage.local, backup e sanitização)', () => {
     ]);
 
     const finalState = await loadState();
-    expect(finalState.uiTheme).toBe('light');
+    expect(finalState.uiTheme).toBe('dark');
     expect(finalState.sellerProfile.sellerName).toBe('Arthur');
     expect(finalState.watchdog.sentTodayCount).toBe(2);
   });

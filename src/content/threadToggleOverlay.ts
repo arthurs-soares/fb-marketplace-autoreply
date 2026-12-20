@@ -67,15 +67,41 @@ const ACTION_BUTTON_LABELS = [
 const DARK_FALLBACK_STYLE: ButtonStyleSnapshot = {
   height: '34px',
   borderRadius: '6px',
-  backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  backgroundColor: '#3a3b3c',
   color: '#e4e6eb',
-  fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+  fontFamily: '"Segoe UI", Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif',
   fontSize: '13px',
   fontWeight: '600',
-  hoverBg: 'rgba(255, 255, 255, 0.16)',
+  hoverBg: '#4e4f50',
   isDarkSurface: true,
   gapBeforePx: 8,
 };
+
+const LIGHT_FALLBACK_STYLE: ButtonStyleSnapshot = {
+  height: '34px',
+  borderRadius: '6px',
+  backgroundColor: '#e4e6eb',
+  color: '#050505',
+  fontFamily: '"Segoe UI", Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif',
+  fontSize: '13px',
+  fontWeight: '600',
+  hoverBg: '#d8dadf',
+  isDarkSurface: false,
+  gapBeforePx: 8,
+};
+
+function detectPageFallbackStyle(pane: HTMLElement): ButtonStyleSnapshot {
+  if (typeof window === 'undefined' || !window.getComputedStyle) return LIGHT_FALLBACK_STYLE;
+  for (const el of [pane, document.body, document.documentElement]) {
+    if (!el) continue;
+    const bg = window.getComputedStyle(el).backgroundColor;
+    const rgb = parseRgb(bg);
+    if (rgb && rgb[3] >= 0.2) {
+      return isDarkColor(bg, false) ? DARK_FALLBACK_STYLE : LIGHT_FALLBACK_STYLE;
+    }
+  }
+  return LIGHT_FALLBACK_STYLE;
+}
 
 function parseRgb(color: string): [number, number, number, number] | null {
   const m = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
@@ -516,8 +542,8 @@ export class ThreadToggleOverlay {
 
     btn.addEventListener('focus-visible', () => {
       btn.style.outline = entry.styleSnap.isDarkSurface
-        ? '2px solid rgba(255, 255, 255, 0.45)'
-        : '2px solid rgba(24, 119, 242, 0.65)';
+        ? '2px solid rgba(69, 153, 255, 0.75)'
+        : '2px solid rgba(8, 102, 255, 0.65)';
       btn.style.outlineOffset = '1px';
     });
 
@@ -670,7 +696,7 @@ export class ThreadToggleOverlay {
 
       const styleSnap = actionRow
         ? readButtonStyle(actionRow.referenceButton, actionRow.usesFlexGap, actionRow.referenceSlot)
-        : DARK_FALLBACK_STYLE;
+        : detectPageFallbackStyle(pane);
 
       const desiredMode: 'inline' | 'floating' = actionRow ? 'inline' : 'floating';
 

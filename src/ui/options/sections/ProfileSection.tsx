@@ -16,15 +16,15 @@ export function ProfileSection({ state, mutate }: ProfileSectionProps) {
   };
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-5">
       <header className="space-y-1">
-        <h2 className="text-base font-semibold tracking-tight text-zinc-100">Perfil do vendedor</h2>
-        <p className="text-xs text-zinc-500">
+        <h2 className="text-[20px] font-bold tracking-tight text-fb-primary">Perfil do vendedor</h2>
+        <p className="text-[13px] text-fb-secondary-text">
           Base para todas as respostas, incluindo anúncios ainda não cadastrados.
         </p>
       </header>
 
-      <div className="space-y-5 rounded-xl border border-white/[0.08] bg-[#121215] p-5">
+      <div className="fb-card space-y-5 p-5">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Seu nome">
             <input
@@ -32,7 +32,7 @@ export function ProfileSection({ state, mutate }: ProfileSectionProps) {
               value={p.sellerName}
               onChange={(e) => updateField('sellerName', e.target.value)}
               placeholder="Ex: Arthur"
-              className="w-full px-3 py-2 text-xs"
+              className="w-full px-3 py-2 text-[13px]"
             />
           </Field>
 
@@ -45,7 +45,7 @@ export function ProfileSection({ state, mutate }: ProfileSectionProps) {
               value={p.cityAndNeighborhood}
               onChange={(e) => updateField('cityAndNeighborhood', e.target.value)}
               placeholder="Pinheiros, São Paulo - SP"
-              className="w-full px-3 py-2 text-xs"
+              className="w-full px-3 py-2 text-[13px]"
             />
           </Field>
 
@@ -54,7 +54,7 @@ export function ProfileSection({ state, mutate }: ProfileSectionProps) {
               rows={2}
               value={p.pickupRules}
               onChange={(e) => updateField('pickupRules', e.target.value)}
-              className="w-full px-3 py-2 text-xs leading-relaxed"
+              className="w-full px-3 py-2 text-[13px] leading-relaxed"
             />
           </Field>
 
@@ -63,7 +63,7 @@ export function ProfileSection({ state, mutate }: ProfileSectionProps) {
               rows={2}
               value={p.deliveryRules}
               onChange={(e) => updateField('deliveryRules', e.target.value)}
-              className="w-full px-3 py-2 text-xs leading-relaxed"
+              className="w-full px-3 py-2 text-[13px] leading-relaxed"
             />
           </Field>
 
@@ -73,7 +73,7 @@ export function ProfileSection({ state, mutate }: ProfileSectionProps) {
               value={p.paymentMethods}
               onChange={(e) => updateField('paymentMethods', e.target.value)}
               placeholder="Pix ou dinheiro na retirada"
-              className="w-full px-3 py-2 text-xs"
+              className="w-full px-3 py-2 text-[13px]"
             />
           </Field>
 
@@ -83,7 +83,7 @@ export function ProfileSection({ state, mutate }: ProfileSectionProps) {
               value={p.availabilityHours}
               onChange={(e) => updateField('availabilityHours', e.target.value)}
               placeholder="Seg a Sáb, 9h às 20h"
-              className="w-full px-3 py-2 text-xs"
+              className="w-full px-3 py-2 text-[13px]"
             />
           </Field>
 
@@ -108,7 +108,7 @@ export function ProfileSection({ state, mutate }: ProfileSectionProps) {
           </div>
         </div>
 
-        <div className="border-t border-white/[0.06] pt-4 space-y-4">
+        <div className="border-t border-fb-divider-subtle pt-4 space-y-4">
           <Toggle
             checked={p.allowWhatsappInChat}
             onChange={(v) => updateField('allowWhatsappInChat', v)}
@@ -126,13 +126,13 @@ export function ProfileSection({ state, mutate }: ProfileSectionProps) {
                 value={p.whatsappNumber}
                 onChange={(e) => updateField('whatsappNumber', e.target.value)}
                 placeholder="Ex: (11) 99999-9999"
-                className="w-full px-3 py-2 text-xs"
+                className="w-full px-3 py-2 text-[13px]"
               />
             </Field>
           )}
         </div>
 
-        <div className="border-t border-white/[0.06] pt-4">
+        <div className="border-t border-fb-divider-subtle pt-4">
           <Field
             label="Regras gerais para a IA"
             hint="Ex: Não aceito trocas. Não reservo sem sinal."
@@ -141,7 +141,7 @@ export function ProfileSection({ state, mutate }: ProfileSectionProps) {
               rows={4}
               value={p.generalRules}
               onChange={(e) => updateField('generalRules', e.target.value)}
-              className="w-full px-3 py-2 text-xs leading-relaxed"
+              className="w-full px-3 py-2 text-[13px] leading-relaxed"
             />
           </Field>
         </div>

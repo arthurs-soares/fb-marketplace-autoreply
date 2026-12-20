@@ -119,7 +119,7 @@ function mergeListingSync(raw: Partial<ListingSyncStatus> | undefined): ListingS
 
 function normalizeUiTheme(raw: unknown): UiTheme {
   if (raw === 'system' || raw === 'dark' || raw === 'light') return raw;
-  return 'dark';
+  return 'light';
 }
 
 function sanitizeListingUrlOrId(raw: unknown): string {

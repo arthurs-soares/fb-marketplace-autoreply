@@ -14,7 +14,15 @@ import { hasMeaningfulStyleProfile } from '../../core/ai/styleAnalyzer';
 import type { PlaygroundResponseData } from '../../shared/messages';
 import type { ProductItem, ReviewQueueItem } from '../../shared/types';
 import { AICoachChat } from '../components/AICoachChat';
-import { EmptyState, Field, Notice, Select, StatusDot, Toggle } from '../components/Primitives';
+import {
+  EmptyState,
+  FacebookBrandMark,
+  Field,
+  Notice,
+  Select,
+  StatusDot,
+  Toggle,
+} from '../components/Primitives';
 import { sendRuntimeMessage, useExtensionState } from '../hooks/useExtensionState';
 
 type SideTab = 'review' | 'chat' | 'logs' | 'playground';
@@ -43,6 +51,13 @@ function logTone(level: string): 'success' | 'warning' | 'danger' | 'neutral' {
   if (level === 'warning') return 'warning';
   if (level === 'error') return 'danger';
   return 'neutral';
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'C';
+  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 export function SidePanelApp() {
@@ -214,28 +229,31 @@ export function SidePanelApp() {
 
   return (
     <div
-      className={`flex flex-col bg-[#0b0b0d] text-zinc-100 ${
+      className={`flex flex-col bg-fb-bg text-fb-primary ${
         tab === 'chat' ? 'h-screen overflow-hidden' : 'min-h-screen'
       }`}
     >
-      {/* Sticky Minimal Header */}
-      <header className="sticky top-0 z-10 border-b border-white/[0.08] bg-[#0b0b0d]/95 backdrop-blur">
-        <div className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <StatusDot
-              tone={state.rules.enabled ? 'success' : 'neutral'}
+      {/* Header fixo estilo Facebook */}
+      <header className="sticky top-0 z-10 bg-fb-surface shadow-fb-topbar">
+        <div className="flex items-center justify-between gap-2 px-3.5 pt-3 pb-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <FacebookBrandMark
+              size="sm"
+              statusTone={state.rules.enabled ? 'success' : 'neutral'}
               pulse={state.rules.enabled && state.watchdog.contentScriptAlive}
             />
-            <span className="truncate text-[13px] font-semibold tracking-tight text-zinc-100">
-              AutoReply
-            </span>
-            <span className="text-[11px] text-zinc-500">
-              {state.rules.enabled
-                ? state.rules.mode === 'draft_only'
-                  ? '· Rascunho'
-                  : '· Automático'
-                : '· Pausado'}
-            </span>
+            <div className="min-w-0">
+              <div className="truncate text-[14px] font-bold leading-tight text-fb-primary">
+                AutoReply
+              </div>
+              <div className="text-[11px] text-fb-secondary-text">
+                {state.rules.enabled
+                  ? state.rules.mode === 'draft_only'
+                    ? 'Ativo · Rascunho'
+                    : 'Ativo · Automático'
+                  : 'Pausado'}
+              </div>
+            </div>
           </div>
 
           <button
@@ -243,14 +261,18 @@ export function SidePanelApp() {
             onClick={() => chrome.runtime.openOptionsPage()}
             title="Configurações"
             aria-label="Abrir configurações"
-            className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200"
+            className="fb-icon-circle h-8 w-8"
           >
             <Settings className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Underline Tabs */}
-        <nav role="tablist" aria-label="Abas do painel lateral" className="flex items-center gap-4 px-4">
+        {/* Abas clássicas com barra azul do Facebook */}
+        <nav
+          role="tablist"
+          aria-label="Abas do painel lateral"
+          className="flex items-center gap-1 border-t border-fb-divider-subtle px-2 pt-1"
+        >
           {(
             [
               { id: 'review', label: 'Revisão', badge: pendingItems.length },
@@ -267,18 +289,20 @@ export function SidePanelApp() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setTab(item.id)}
-                className={`relative inline-flex items-center gap-1.5 py-2.5 text-xs font-medium transition ${
-                  active ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+                className={`relative flex flex-1 items-center justify-center gap-1.5 rounded-t-md px-2 py-2.5 text-[12.5px] font-semibold transition ${
+                  active
+                    ? 'text-fb-blue-text'
+                    : 'text-fb-secondary-text hover:bg-fb-hover hover:text-fb-primary'
                 }`}
               >
                 <span>{item.label}</span>
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="rounded-full bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-300 tabular-nums">
+                  <span className="rounded-full bg-fb-red px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
                     {item.badge}
                   </span>
                 )}
                 {active && (
-                  <span className="absolute right-0 bottom-0 left-0 h-[1.5px] rounded-full bg-zinc-100" />
+                  <span className="absolute right-1 bottom-0 left-1 h-[3px] rounded-t-full bg-fb-blue" />
                 )}
               </button>
             );
@@ -287,7 +311,7 @@ export function SidePanelApp() {
       </header>
 
       {feedback && (
-        <div className="px-4 pt-3">
+        <div className="px-3.5 pt-3">
           <Notice
             tone={feedback.type === 'ok' ? 'success' : 'error'}
             onDismiss={() => setFeedback(null)}
@@ -299,10 +323,10 @@ export function SidePanelApp() {
 
       {/* TAB 1: REVIEW QUEUE */}
       {tab === 'review' && (
-        <main className="flex-1 p-4 space-y-3">
+        <main className="flex-1 p-3.5 space-y-3">
           {pendingItems.length === 0 ? (
             <EmptyState
-              icon={<Check className="h-6 w-6 stroke-[1.5]" />}
+              icon={<Check className="h-6 w-6 text-fb-green stroke-[2]" />}
               title="Tudo em dia"
               description="Mensagens que precisarem de atenção aparecerão aqui com rascunho pronto para envio."
             />
@@ -315,181 +339,184 @@ export function SidePanelApp() {
               const isThreadAiOn = !threadState?.aiDisabled && !isHumanPaused;
 
               return (
-              <article
-                key={item.id}
-                className="space-y-3 rounded-xl border border-white/[0.08] bg-[#121215] p-3.5"
-              >
-                {/* Header */}
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-[13px] font-semibold text-zinc-100">
-                        {item.buyerName}
-                      </span>
-                      <span className="shrink-0 text-[11px] text-zinc-500 tabular-nums">
-                        {Math.round(item.confidence * 100)}%
-                      </span>
-                      {!item.matchedProductId && (
-                        <span className="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-zinc-400">
-                          Sem cadastro
-                        </span>
-                      )}
+                <article key={item.id} className="fb-card space-y-3 p-3.5">
+                  {/* Cabeçalho estilo conversa do Marketplace */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-fb-active text-[12px] font-bold text-fb-blue-text">
+                        {getInitials(item.buyerName)}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-[13.5px] font-bold text-fb-primary">
+                            {item.buyerName}
+                          </span>
+                          <span className="shrink-0 rounded-full bg-fb-secondary px-1.5 py-0.5 text-[10px] font-semibold text-fb-secondary-text tabular-nums">
+                            {Math.round(item.confidence * 100)}%
+                          </span>
+                          {!item.matchedProductId && (
+                            <span className="shrink-0 rounded-full bg-fb-amber-soft px-1.5 py-0.5 text-[10px] font-semibold text-fb-amber-text">
+                              Sem cadastro
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 truncate text-[12px] text-fb-secondary-text">
+                          {item.listingTitle}
+                        </div>
+                      </div>
                     </div>
-                    <div className="mt-0.5 truncate text-[11px] text-zinc-500">
-                      {item.listingTitle}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1.5">
-                    <span className="font-mono text-[10px] text-zinc-600 tabular-nums">
-                      {formatTime(item.createdAt)}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`text-[10px] font-medium ${
-                          threadState?.aiDisabled
-                            ? 'text-rose-300'
+
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      <span className="text-[11px] text-fb-secondary-text tabular-nums">
+                        {formatTime(item.createdAt)}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            threadState?.aiDisabled
+                              ? 'text-fb-red-text'
+                              : isHumanPaused
+                                ? 'text-fb-amber-text'
+                                : 'text-fb-green-text'
+                          }`}
+                        >
+                          {threadState?.aiDisabled
+                            ? 'IA off'
                             : isHumanPaused
-                              ? 'text-amber-300'
-                              : 'text-emerald-300/80'
-                        }`}
-                      >
-                        {threadState?.aiDisabled
-                          ? 'IA off'
-                          : isHumanPaused
-                            ? 'Pausada'
-                            : 'IA ativa'}
-                      </span>
-                      <Toggle
-                        size="sm"
-                        accent="emerald"
-                        checked={isThreadAiOn}
-                        onChange={(next) => void handleToggleThreadAI(item, next)}
-                        ariaLabel={
-                          isThreadAiOn
-                            ? `Desligar IA na conversa com ${item.buyerName}`
-                            : `Ligar IA na conversa com ${item.buyerName}`
-                        }
-                      />
+                              ? 'Pausada'
+                              : 'IA ativa'}
+                        </span>
+                        <Toggle
+                          size="sm"
+                          accent="blue"
+                          checked={isThreadAiOn}
+                          onChange={(next) => void handleToggleThreadAI(item, next)}
+                          ariaLabel={
+                            isThreadAiOn
+                              ? `Desligar IA na conversa com ${item.buyerName}`
+                              : `Ligar IA na conversa com ${item.buyerName}`
+                          }
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Buyer message */}
-                <blockquote className="border-l-2 border-white/[0.14] pl-3 text-xs leading-relaxed text-zinc-200 whitespace-pre-wrap">
-                  {item.lastBuyerMessage}
-                </blockquote>
-
-                {/* Reason */}
-                <p className="text-[11px] leading-relaxed text-amber-300/85">
-                  {item.reason}
-                  {item.missingInfo.length > 0 && (
-                    <span className="text-zinc-500"> · Falta: {item.missingInfo.join(', ')}</span>
-                  )}
-                </p>
-
-                {/* Editable reply */}
-                <div className="space-y-1">
-                  <textarea
-                    rows={3}
-                    value={getDraftText(item)}
-                    onChange={(e) =>
-                      setDraftEdits((prev) => ({ ...prev, [item.id]: e.target.value }))
-                    }
-                    placeholder="Escreva ou ajuste a resposta..."
-                    className="w-full resize-y px-3 py-2 text-xs leading-relaxed"
-                  />
-                  {state.styleLearning.splitMessagesMode !== 'never' &&
-                    getDraftText(item)
-                      .split(/\n\s*\n+/)
-                      .map((p) => p.trim())
-                      .filter(Boolean).length > 1 && (
-                      <p className="text-[10px] text-zinc-500">
-                        Será enviado em{' '}
-                        {Math.min(
-                          3,
-                          getDraftText(item)
-                            .split(/\n\s*\n+/)
-                            .map((p) => p.trim())
-                            .filter(Boolean).length
-                        )}{' '}
-                        mensagens separadas (linha em branco divide bolhas).
-                      </p>
-                    )}
-                </div>
-
-                {/* Actions */}
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    disabled={busyId === item.id || !getDraftText(item).trim()}
-                    onClick={() => void handleSendReview(item)}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-[#0b0b0d] transition hover:bg-white disabled:opacity-40"
-                  >
-                    <Send className="h-3 w-3" />
-                    {busyId === item.id ? 'Enviando...' : 'Enviar'}
-                  </button>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      title="Abrir no Facebook"
-                      aria-label={`Abrir conversa de ${item.buyerName} no Facebook`}
-                      onClick={() =>
-                        sendRuntimeMessage({
-                          type: 'OPEN_OR_FOCUS_MARKETPLACE',
-                          payload: { url: item.threadUrl },
-                        })
-                      }
-                      className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      title={
-                        item.matchedProductId
-                          ? 'Salvar resposta no FAQ do produto'
-                          : 'Cadastrar anúncio com este FAQ'
-                      }
-                      aria-label={
-                        item.matchedProductId
-                          ? 'Salvar resposta no FAQ do produto'
-                          : 'Cadastrar anúncio com este FAQ'
-                      }
-                      onClick={() => void handleLearnFaqOrCreateProduct(item)}
-                      className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200"
-                    >
-                      <BookmarkPlus className="h-3.5 w-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      title="Ajustar padrão no Chat IA"
-                      aria-label="Ajustar padrão desta resposta no Chat IA"
-                      onClick={() => {
-                        setChatPrefill(
-                          `Sobre a conversa com ${item.buyerName} (${item.listingTitle}) — a IA sugeriu "${getDraftText(item).slice(0, 140)}": `
-                        );
-                        setTab('chat');
-                      }}
-                      className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200"
-                    >
-                      <MessageSquare className="h-3.5 w-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      title="Descartar"
-                      aria-label={`Descartar revisão de ${item.buyerName}`}
-                      onClick={() => void handleDismiss(item.id)}
-                      className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-rose-500/10 hover:text-rose-300"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
+                  {/* Mensagem do comprador em bolha Messenger */}
+                  <div className="rounded-[18px] rounded-bl-[4px] bg-fb-input px-3.5 py-2.5 text-[13px] leading-snug text-fb-primary whitespace-pre-wrap">
+                    {item.lastBuyerMessage}
                   </div>
-                </div>
-              </article>
+
+                  {/* Motivo do escalonamento */}
+                  <p className="rounded-lg bg-fb-amber-soft px-2.5 py-1.5 text-[12px] leading-snug text-fb-amber-text">
+                    {item.reason}
+                    {item.missingInfo.length > 0 && (
+                      <span className="opacity-85"> · Falta: {item.missingInfo.join(', ')}</span>
+                    )}
+                  </p>
+
+                  {/* Rascunho editável */}
+                  <div className="space-y-1">
+                    <textarea
+                      rows={3}
+                      value={getDraftText(item)}
+                      onChange={(e) =>
+                        setDraftEdits((prev) => ({ ...prev, [item.id]: e.target.value }))
+                      }
+                      placeholder="Escreva ou ajuste a resposta..."
+                      className="w-full resize-y px-3 py-2 text-[13px] leading-snug"
+                    />
+                    {state.styleLearning.splitMessagesMode !== 'never' &&
+                      getDraftText(item)
+                        .split(/\n\s*\n+/)
+                        .map((p) => p.trim())
+                        .filter(Boolean).length > 1 && (
+                        <p className="text-[11px] text-fb-secondary-text">
+                          Será enviado em{' '}
+                          {Math.min(
+                            3,
+                            getDraftText(item)
+                              .split(/\n\s*\n+/)
+                              .map((p) => p.trim())
+                              .filter(Boolean).length
+                          )}{' '}
+                          mensagens separadas (linha em branco divide bolhas).
+                        </p>
+                      )}
+                  </div>
+
+                  {/* Ações */}
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={busyId === item.id || !getDraftText(item).trim()}
+                      onClick={() => void handleSendReview(item)}
+                      className="fb-btn-primary px-4 py-1.5 text-[13px]"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      {busyId === item.id ? 'Enviando...' : 'Enviar'}
+                    </button>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        title="Abrir no Facebook"
+                        aria-label={`Abrir conversa de ${item.buyerName} no Facebook`}
+                        onClick={() =>
+                          sendRuntimeMessage({
+                            type: 'OPEN_OR_FOCUS_MARKETPLACE',
+                            payload: { url: item.threadUrl },
+                          })
+                        }
+                        className="fb-icon-circle h-8 w-8"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        title={
+                          item.matchedProductId
+                            ? 'Salvar resposta no FAQ do produto'
+                            : 'Cadastrar anúncio com este FAQ'
+                        }
+                        aria-label={
+                          item.matchedProductId
+                            ? 'Salvar resposta no FAQ do produto'
+                            : 'Cadastrar anúncio com este FAQ'
+                        }
+                        onClick={() => void handleLearnFaqOrCreateProduct(item)}
+                        className="fb-icon-circle h-8 w-8"
+                      >
+                        <BookmarkPlus className="h-3.5 w-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        title="Ajustar padrão no Chat IA"
+                        aria-label="Ajustar padrão desta resposta no Chat IA"
+                        onClick={() => {
+                          setChatPrefill(
+                            `Sobre a conversa com ${item.buyerName} (${item.listingTitle}) — a IA sugeriu "${getDraftText(item).slice(0, 140)}": `
+                          );
+                          setTab('chat');
+                        }}
+                        className="fb-icon-circle h-8 w-8"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        title="Descartar"
+                        aria-label={`Descartar revisão de ${item.buyerName}`}
+                        onClick={() => void handleDismiss(item.id)}
+                        className="fb-icon-circle h-8 w-8 hover:!bg-fb-red-soft hover:!text-fb-red-text"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </article>
               );
             })
           )}
@@ -508,9 +535,9 @@ export function SidePanelApp() {
 
       {/* TAB 3: ACTIVITY LOGS */}
       {tab === 'logs' && (
-        <main className="flex-1 p-4 space-y-3">
+        <main className="flex-1 p-3.5 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-zinc-500 tabular-nums">
+            <span className="text-[12.5px] font-semibold text-fb-secondary-text tabular-nums">
               {visibleLogs.length} {visibleLogs.length === 1 ? 'evento' : 'eventos'}
             </span>
 
@@ -521,9 +548,9 @@ export function SidePanelApp() {
                   const resp = await sendRuntimeMessage({ type: 'FORCE_SCAN_ACTIVE_TAB' });
                   if (!resp.ok) setFeedback({ type: 'err', text: resp.error });
                 }}
-                className="inline-flex items-center gap-1 rounded-lg bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-[#0b0b0d] transition hover:bg-white"
+                className="fb-btn-primary px-3 py-1.5 text-[12px]"
               >
-                <Play className="h-2.5 w-2.5 fill-current" />
+                <Play className="h-3 w-3 fill-current" />
                 Processar
               </button>
               {state.activityLogs.length > 0 && (
@@ -532,7 +559,7 @@ export function SidePanelApp() {
                   title="Limpar logs"
                   aria-label="Limpar todos os logs de atividade"
                   onClick={() => sendRuntimeMessage({ type: 'CLEAR_LOGS' })}
-                  className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.06] hover:text-rose-300"
+                  className="fb-icon-circle h-8 w-8 hover:!bg-fb-red-soft hover:!text-fb-red-text"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -540,7 +567,8 @@ export function SidePanelApp() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-1">
+          {/* Filtros em pílula estilo Facebook Marketplace */}
+          <div className="flex flex-wrap gap-1.5">
             {(
               [
                 ['all', 'Todos'],
@@ -554,10 +582,10 @@ export function SidePanelApp() {
                 key={key}
                 type="button"
                 onClick={() => setLogFilter(key)}
-                className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                className={`rounded-full px-3 py-1 text-[12px] font-semibold transition ${
                   logFilter === key
-                    ? 'bg-white/[0.11] text-zinc-100'
-                    : 'text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-300'
+                    ? 'bg-fb-active text-fb-blue-text'
+                    : 'bg-fb-secondary text-fb-primary hover:bg-fb-secondary-hover'
                 }`}
               >
                 {label}
@@ -572,35 +600,35 @@ export function SidePanelApp() {
               description="Nenhuma atividade corresponde ao filtro selecionado."
             />
           ) : (
-            <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#121215]">
+            <div className="fb-card divide-y divide-fb-divider-subtle overflow-hidden">
               {visibleLogs.map((log) => (
                 <div key={log.id} className="space-y-1 px-3.5 py-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2 min-w-0">
-                      <span className="pt-1.5">
+                      <span className="pt-1">
                         <StatusDot tone={logTone(log.level)} />
                       </span>
-                      <span className="text-xs font-medium leading-snug text-zinc-200">
+                      <span className="text-[13px] font-semibold leading-snug text-fb-primary">
                         {log.summary}
                       </span>
                     </div>
-                    <span className="shrink-0 pt-0.5 font-mono text-[10px] text-zinc-600 tabular-nums">
+                    <span className="shrink-0 pt-0.5 text-[11px] text-fb-secondary-text tabular-nums">
                       {formatTime(log.timestamp)}
                     </span>
                   </div>
 
-                  <div className="pl-4 space-y-0.5">
+                  <div className="pl-4.5 space-y-0.5">
                     {(log.buyerName || log.listingTitle) && (
-                      <div className="truncate text-[11px] text-zinc-500">
+                      <div className="truncate text-[12px] text-fb-secondary-text">
                         {[log.buyerName, log.listingTitle].filter(Boolean).join(' · ')}
                       </div>
                     )}
                     {log.detail && (
-                      <p className="whitespace-pre-wrap text-[11px] leading-relaxed text-zinc-400">
+                      <p className="whitespace-pre-wrap text-[12px] leading-snug text-fb-secondary-text">
                         {log.detail}
                       </p>
                     )}
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-zinc-600 tabular-nums">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10.5px] text-fb-muted tabular-nums">
                       <span>{LOG_TYPE_LABELS[log.type] ?? log.type}</span>
                       {log.model && <span>· {log.model}</span>}
                       {log.latencyMs ? <span>· {log.latencyMs}ms</span> : null}
@@ -614,14 +642,14 @@ export function SidePanelApp() {
         </main>
       )}
 
-      {/* TAB 3: PLAYGROUND */}
+      {/* TAB 4: PLAYGROUND */}
       {tab === 'playground' && (
-        <main className="flex-1 p-4 space-y-4">
-          <p className="text-xs text-zinc-500">
-            Simule uma mensagem usando seu perfil e catálogo sem interagir com o Facebook.
-          </p>
+        <main className="flex-1 p-3.5 space-y-3.5">
+          <div className="fb-card space-y-3 p-3.5">
+            <p className="text-[12.5px] text-fb-secondary-text">
+              Simule uma mensagem usando seu perfil e catálogo sem interagir com o Facebook.
+            </p>
 
-          <div className="space-y-3">
             <Field label="Produto">
               <Select
                 value={pgProductId}
@@ -640,7 +668,7 @@ export function SidePanelApp() {
                     type="text"
                     value={pgListingTitle}
                     onChange={(e) => setPgListingTitle(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs"
+                    className="w-full px-3 py-2 text-[13px]"
                   />
                 </Field>
                 <Field label="Preço">
@@ -648,7 +676,7 @@ export function SidePanelApp() {
                     type="text"
                     value={pgPriceText}
                     onChange={(e) => setPgPriceText(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs"
+                    className="w-full px-3 py-2 text-[13px]"
                   />
                 </Field>
               </div>
@@ -660,12 +688,12 @@ export function SidePanelApp() {
                 value={pgBuyerMessage}
                 onChange={(e) => setPgBuyerMessage(e.target.value)}
                 placeholder="Oi, ainda está disponível?"
-                className="w-full px-3 py-2 text-xs leading-relaxed"
+                className="w-full px-3 py-2 text-[13px] leading-snug"
               />
             </Field>
 
             {hasLearnedStyle && (
-              <div className="rounded-lg border border-white/[0.06] bg-[#121215] px-3 py-2">
+              <div className="rounded-lg bg-fb-surface-alt px-3 py-2.5 border border-fb-divider-subtle">
                 <Toggle
                   size="sm"
                   checked={pgUseStyle}
@@ -680,7 +708,7 @@ export function SidePanelApp() {
               type="button"
               disabled={pgRunning || !pgBuyerMessage.trim()}
               onClick={() => void handleRunPlayground()}
-              className="w-full rounded-lg bg-zinc-100 py-2 text-xs font-medium text-[#0b0b0d] transition hover:bg-white disabled:opacity-40"
+              className="fb-btn-primary w-full py-2 text-[13px]"
             >
               {pgRunning ? 'Simulando...' : 'Simular resposta'}
             </button>
@@ -689,7 +717,7 @@ export function SidePanelApp() {
           {pgError && <Notice tone="error">{pgError}</Notice>}
 
           {pgResult && (
-            <div className="space-y-3 rounded-xl border border-white/[0.08] bg-[#121215] p-3.5 text-xs">
+            <div className="fb-card space-y-3 p-3.5 text-[13px]">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <StatusDot
@@ -701,7 +729,7 @@ export function SidePanelApp() {
                           : 'neutral'
                     }
                   />
-                  <span className="font-medium text-zinc-100">
+                  <span className="font-bold text-fb-primary">
                     {pgResult.guard.finalAction === 'reply'
                       ? 'Responderia automaticamente'
                       : pgResult.guard.finalAction === 'escalate'
@@ -709,35 +737,35 @@ export function SidePanelApp() {
                         : 'Ignoraria'}
                   </span>
                 </div>
-                <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                <span className="font-mono text-[11px] text-fb-secondary-text tabular-nums">
                   {pgResult.latencyMs}ms · {Math.round(pgResult.decision.confidence * 100)}%
                 </span>
               </div>
 
-              <div className="text-[11px] text-zinc-500">
+              <div className="text-[12px] text-fb-secondary-text">
                 {pgResult.decision.intent} ·{' '}
                 {pgResult.matchedProductTitle ?? 'Sem cadastro (Perfil Global)'}
               </div>
 
-              <p className="text-[11px] leading-relaxed text-zinc-400">
+              <p className="text-[12px] leading-relaxed text-fb-secondary-text">
                 {pgResult.guard.reason}
                 {pgResult.guard.guardCode && (
-                  <span className="ml-1.5 font-mono text-[10px] text-zinc-500">
+                  <span className="ml-1.5 font-mono text-[11px] text-fb-muted">
                     [{pgResult.guard.guardCode}]
                   </span>
                 )}
               </p>
 
               {pgResult.guard.replyMessages.length > 1 ? (
-                <div className="space-y-2">
-                  <div className="text-[10px] font-medium text-emerald-300/80">
+                <div className="space-y-2 pt-1">
+                  <div className="text-[11px] font-semibold text-fb-blue-text">
                     {pgResult.guard.replyMessages.length} mensagens separadas em sequência
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="flex flex-col items-end space-y-1.5">
                     {pgResult.guard.replyMessages.map((msg, idx) => (
                       <div
                         key={idx}
-                        className="rounded-lg border border-emerald-400/20 bg-emerald-500/[0.06] px-3 py-2 text-xs leading-relaxed text-zinc-100 whitespace-pre-wrap"
+                        className="max-w-[92%] rounded-[18px] rounded-br-[4px] bg-fb-blue px-3.5 py-2 text-[13px] leading-snug text-white whitespace-pre-wrap"
                       >
                         {msg}
                       </div>
@@ -746,9 +774,11 @@ export function SidePanelApp() {
                 </div>
               ) : (
                 pgResult.guard.replyText && (
-                  <blockquote className="border-l-2 border-emerald-400/70 pl-3 text-xs leading-relaxed text-zinc-100 whitespace-pre-wrap">
-                    {pgResult.guard.replyText}
-                  </blockquote>
+                  <div className="flex justify-end pt-1">
+                    <div className="max-w-[92%] rounded-[18px] rounded-br-[4px] bg-fb-blue px-3.5 py-2 text-[13px] leading-snug text-white whitespace-pre-wrap">
+                      {pgResult.guard.replyText}
+                    </div>
+                  </div>
                 )
               )}
             </div>

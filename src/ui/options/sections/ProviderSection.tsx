@@ -117,16 +117,16 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
       Date.now() < state.provider.gemini.oauthExpiresAt);
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-5">
       <header className="space-y-1">
-        <h2 className="text-base font-semibold tracking-tight text-zinc-100">IA & Modelos</h2>
-        <p className="text-xs text-zinc-500">
+        <h2 className="text-[20px] font-bold tracking-tight text-fb-primary">IA & Modelos</h2>
+        <p className="text-[13px] text-fb-secondary-text">
           Escolha o provedor, conecte sua conta ou chave e selecione o modelo desejado.
         </p>
       </header>
 
-      {/* Provider cards */}
-      <div className="grid gap-2.5 sm:grid-cols-2">
+      {/* Cards de seleção de provedor */}
+      <div className="grid gap-3 sm:grid-cols-2">
         {(
           [
             {
@@ -147,17 +147,23 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
               key={item.id}
               type="button"
               onClick={() => void setActiveProvider(item.id)}
-              className={`rounded-xl border p-3.5 text-left transition ${
+              className={`rounded-lg border p-4 text-left shadow-fb-card transition ${
                 isActive
-                  ? 'border-white/25 bg-[#16161a]'
-                  : 'border-white/[0.08] bg-[#121215] hover:border-white/[0.15]'
+                  ? 'border-fb-blue bg-fb-active ring-1 ring-fb-blue/30'
+                  : 'border-fb-divider-subtle bg-fb-surface hover:bg-fb-hover'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] font-medium text-zinc-100">{item.title}</span>
+                <span
+                  className={`text-[15px] font-bold ${
+                    isActive ? 'text-fb-blue-text' : 'text-fb-primary'
+                  }`}
+                >
+                  {item.title}
+                </span>
                 <StatusDot tone={isActive ? 'success' : 'neutral'} />
               </div>
-              <p className="mt-1 text-[11px] text-zinc-500">{item.subtitle}</p>
+              <p className="mt-1 text-[12.5px] text-fb-secondary-text">{item.subtitle}</p>
             </button>
           );
         })}
@@ -166,11 +172,11 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
       {/* OPENROUTER */}
       {active === 'openrouter' && (
         <div className="space-y-4">
-          <div className="space-y-4 rounded-xl border border-white/[0.08] bg-[#121215] p-4">
+          <div className="fb-card space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-[13px] font-medium text-zinc-100">Autenticação</h3>
-                <p className="text-[11px] text-zinc-500">
+                <h3 className="text-[15px] font-bold text-fb-primary">Autenticação</h3>
+                <p className="text-[12.5px] text-fb-secondary-text">
                   Entre com Google via OAuth PKCE ou cole uma API Key.
                 </p>
               </div>
@@ -178,16 +184,16 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                 type="button"
                 onClick={() => void handleOpenRouterOAuth()}
                 disabled={connecting}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-medium text-[#0b0b0d] transition hover:bg-white disabled:opacity-40"
+                className="fb-btn-primary px-3.5 py-2 text-[13px]"
               >
-                <LogIn className="h-3.5 w-3.5" />
+                <LogIn className="h-4 w-4" />
                 {connecting ? 'Conectando...' : 'Conectar com OpenRouter'}
               </button>
             </div>
 
             {state.provider.openrouter.apiKey && (
-              <div className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#0b0b0d] px-3 py-2 text-xs">
-                <span className="inline-flex items-center gap-2 text-zinc-300">
+              <div className="flex items-center justify-between rounded-lg border border-fb-divider-subtle bg-fb-surface-alt px-3.5 py-2.5 text-[13px]">
+                <span className="inline-flex items-center gap-2 font-medium text-fb-primary">
                   <StatusDot tone="success" />
                   Conectado (
                   {state.provider.openrouter.authMethod === 'oauth_pkce' ? 'OAuth' : 'API Key'})
@@ -200,14 +206,14 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                       draft.provider.openrouter.authMethod = 'none';
                     })
                   }
-                  className="text-[11px] text-zinc-500 transition hover:text-rose-300"
+                  className="rounded-md px-2 py-1 text-[12px] font-semibold text-fb-red-text transition hover:bg-fb-red-soft"
                 >
                   Desconectar
                 </button>
               </div>
             )}
 
-            <div className="border-t border-white/[0.06] pt-3">
+            <div className="border-t border-fb-divider-subtle pt-4">
               <Field
                 label="API Key manual"
                 action={
@@ -215,10 +221,10 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                     href="https://openrouter.ai/keys"
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] text-zinc-500 transition hover:text-zinc-200"
+                    className="inline-flex items-center gap-1 text-[12px] font-semibold text-fb-blue-text hover:underline"
                   >
                     openrouter.ai/keys
-                    <ExternalLink className="h-2.5 w-2.5" />
+                    <ExternalLink className="h-3 w-3" />
                   </a>
                 }
               >
@@ -233,7 +239,7 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                     });
                   }}
                   placeholder="sk-or-v1-..."
-                  className="w-full px-3 py-2 font-mono text-xs"
+                  className="w-full px-3 py-2 font-mono text-[13px]"
                 />
               </Field>
             </div>
@@ -257,7 +263,7 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
       {/* GEMINI */}
       {active === 'gemini' && (
         <div className="space-y-4">
-          <div className="space-y-4 rounded-xl border border-white/[0.08] bg-[#121215] p-4">
+          <div className="fb-card space-y-4 p-5">
             <div className="max-w-xs">
               <SegmentedControl
                 size="sm"
@@ -287,10 +293,10 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                     href="https://aistudio.google.com/apikey"
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] text-zinc-500 transition hover:text-zinc-200"
+                    className="inline-flex items-center gap-1 text-[12px] font-semibold text-fb-blue-text hover:underline"
                   >
                     Obter chave
-                    <ExternalLink className="h-2.5 w-2.5" />
+                    <ExternalLink className="h-3 w-3" />
                   </a>
                 }
               >
@@ -305,22 +311,22 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                     });
                   }}
                   placeholder="AIzaSy..."
-                  className="w-full px-3 py-2 font-mono text-xs"
+                  className="w-full px-3 py-2 font-mono text-[13px]"
                 />
               </Field>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-3.5">
                 <Field label="URI de redirecionamento autorizada">
-                  <div className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#0b0b0d] px-3 py-1.5">
-                    <code className="flex-1 truncate text-[11px] text-zinc-400">
+                  <div className="flex items-center gap-2 rounded-lg border border-fb-divider-subtle bg-fb-surface-alt px-3 py-2">
+                    <code className="flex-1 truncate text-[12px] text-fb-secondary-text">
                       {googleRedirectUri}
                     </code>
                     <button
                       type="button"
                       onClick={() => void copyRedirectUri()}
-                      className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] text-zinc-300 transition hover:bg-white/[0.06]"
+                      className="fb-btn-secondary shrink-0 px-2.5 py-1 text-[12px]"
                     >
-                      {copiedUri ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                      {copiedUri ? <Check className="h-3.5 w-3.5 text-fb-green" /> : <Copy className="h-3.5 w-3.5" />}
                       {copiedUri ? 'Copiado' : 'Copiar'}
                     </button>
                   </div>
@@ -338,7 +344,7 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                         });
                       }}
                       placeholder="123456-xxx.apps.googleusercontent.com"
-                      className="w-full px-3 py-2 font-mono text-xs"
+                      className="w-full px-3 py-2 font-mono text-[13px]"
                     />
                   </Field>
                   <Field label="Project ID (opcional)">
@@ -352,7 +358,7 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                         });
                       }}
                       placeholder="meu-projeto-gcp"
-                      className="w-full px-3 py-2 font-mono text-xs"
+                      className="w-full px-3 py-2 font-mono text-[13px]"
                     />
                   </Field>
                 </div>
@@ -362,9 +368,9 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                     type="button"
                     onClick={() => void handleGeminiOAuth()}
                     disabled={connecting}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-[#0b0b0d] transition hover:bg-white disabled:opacity-40"
+                    className="fb-btn-primary px-4 py-2 text-[13px]"
                   >
-                    <LogIn className="h-3.5 w-3.5" />
+                    <LogIn className="h-4 w-4" />
                     {connecting
                       ? 'Conectando...'
                       : geminiOauthValid
@@ -373,7 +379,7 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
                   </button>
 
                   {geminiOauthValid && (
-                    <span className="inline-flex items-center gap-2 text-xs text-zinc-400 tabular-nums">
+                    <span className="inline-flex items-center gap-2 text-[12.5px] font-medium text-fb-secondary-text tabular-nums">
                       <StatusDot tone="success" />
                       Ativo até{' '}
                       {new Date(state.provider.gemini.oauthExpiresAt).toLocaleTimeString('pt-BR', {
@@ -402,20 +408,20 @@ export function ProviderSection({ state, mutate }: ProviderSectionProps) {
         </div>
       )}
 
-      {/* Test connection */}
+      {/* Testar conexão */}
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={() => void handleTestConnection()}
           disabled={testing}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#121215] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-white/[0.2] hover:bg-[#18181c] disabled:opacity-40"
+          className="fb-btn-secondary px-4 py-2 text-[13px]"
         >
-          <PlugZap className="h-3.5 w-3.5 text-zinc-400" />
+          <PlugZap className="h-4 w-4 text-fb-blue" />
           {testing ? 'Testando...' : 'Testar conexão'}
         </button>
 
         {statusMsg && (
-          <div className="flex-1 min-w-[200px]">
+          <div className="flex-1 min-w-[220px]">
             <Notice
               tone={statusMsg.type === 'ok' ? 'success' : 'error'}
               onDismiss={() => setStatusMsg(null)}

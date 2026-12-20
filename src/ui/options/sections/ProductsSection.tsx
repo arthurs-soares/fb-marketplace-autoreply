@@ -438,23 +438,23 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
   };
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <h2 className="text-base font-semibold tracking-tight text-zinc-100">Produtos</h2>
-          <p className="text-xs text-zinc-500">
+          <h2 className="text-[20px] font-bold tracking-tight text-fb-primary">Produtos</h2>
+          <p className="text-[13px] text-fb-secondary-text">
             Selecione seus anúncios direto no Facebook, importe PDFs ou cadastre manualmente para dar contexto à IA.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {listingSync.running ? (
             <button
               type="button"
               onClick={() => void handleStopListingsSync()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-400/20"
+              className="inline-flex items-center gap-1.5 rounded-md bg-fb-amber-soft px-3 py-2 text-[13px] font-semibold text-fb-amber-text transition hover:brightness-95"
             >
-              <Square className="h-3 w-3 fill-current" />
+              <Square className="h-3.5 w-3.5 fill-current" />
               Cancelar importação
             </button>
           ) : (
@@ -463,9 +463,9 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
               disabled={importingPdf || studyingId !== null || openingPicker}
               onClick={() => void handleOpenListingPicker()}
               title="Abre seus anúncios no Facebook Marketplace com checkboxes em cada card para escolher quais importar"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#16161a] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/[0.22] hover:text-white disabled:opacity-40"
+              className="fb-btn-tint px-3 py-2 text-[13px]"
             >
-              <Store className="h-3.5 w-3.5" />
+              <Store className="h-4 w-4" />
               {openingPicker ? 'Abrindo Facebook...' : 'Selecionar no Facebook'}
             </button>
           )}
@@ -474,9 +474,9 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
             type="button"
             disabled={importingPdf || listingSync.running}
             onClick={() => pdfBatchInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#16161a] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/[0.22] hover:text-white disabled:opacity-40"
+            className="fb-btn-secondary px-3 py-2 text-[13px]"
           >
-            <FileText className="h-3.5 w-3.5" />
+            <FileText className="h-4 w-4" />
             {importingPdf ? 'Lendo PDF...' : studyProgress ?? 'Importar PDF'}
           </button>
           <input
@@ -495,9 +495,9 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
             type="button"
             title="Exportar JSON"
             onClick={handleExport}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121215] px-2.5 py-1.5 text-xs text-zinc-400 transition hover:border-white/[0.16] hover:text-zinc-100"
+            className="fb-btn-secondary px-3 py-2 text-[13px]"
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-4 w-4" />
             Exportar
           </button>
 
@@ -505,9 +505,9 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
             type="button"
             title="Importar JSON"
             onClick={() => jsonInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121215] px-2.5 py-1.5 text-xs text-zinc-400 transition hover:border-white/[0.16] hover:text-zinc-100"
+            className="fb-btn-secondary px-3 py-2 text-[13px]"
           >
-            <Upload className="h-3.5 w-3.5" />
+            <Upload className="h-4 w-4" />
             JSON
           </button>
           <input
@@ -525,36 +525,36 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
           <button
             type="button"
             onClick={() => void handleAdd()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-medium text-[#0b0b0d] transition hover:bg-white"
+            className="fb-btn-primary px-3.5 py-2 text-[13px]"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-4 w-4" />
             Novo
           </button>
         </div>
       </header>
 
       {listingSync.running && (
-        <div className="space-y-2.5 rounded-xl border border-emerald-400/25 bg-[#121215] p-4">
+        <div className="fb-card space-y-2.5 border-fb-blue/30 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <StatusDot tone="success" pulse />
-              <span className="truncate text-xs font-medium text-zinc-100">
+              <span className="truncate text-[13px] font-bold text-fb-primary">
                 {formatSyncPhaseLabel(listingSync)}
               </span>
             </div>
-            <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+            <span className="font-mono text-[12px] font-semibold text-fb-blue-text tabular-nums">
               {computeSyncProgressPct(listingSync)}%
             </span>
           </div>
 
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-fb-secondary">
             <div
-              className="h-full rounded-full bg-emerald-400/80 transition-all duration-300"
+              className="h-full rounded-full bg-fb-blue transition-all duration-300"
               style={{ width: `${computeSyncProgressPct(listingSync)}%` }}
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500 tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-fb-secondary-text tabular-nums">
             <span>
               {listingSync.createdCount} criado(s) · {listingSync.updatedCount} atualizado(s) ·{' '}
               {listingSync.unchangedCount} sem alterações
@@ -619,7 +619,7 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
 
       {state.products.length === 0 ? (
         <EmptyState
-          icon={<Package className="h-6 w-6 stroke-[1.5]" />}
+          icon={<Package className="h-6 w-6 text-fb-blue stroke-[1.75]" />}
           title="Nenhum produto cadastrado"
           description="Escolha os anúncios direto na sua página do Facebook Marketplace, importe PDFs de Kit de Anúncio ou crie manualmente."
           action={
@@ -628,26 +628,26 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                 type="button"
                 disabled={listingSync.running || openingPicker}
                 onClick={() => void handleOpenListingPicker()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 py-2 text-xs font-medium text-[#0b0b0d] transition hover:bg-white disabled:opacity-40"
+                className="fb-btn-primary px-4 py-2 text-[13px]"
               >
-                <Store className="h-3.5 w-3.5" />
+                <Store className="h-4 w-4" />
                 {openingPicker ? 'Abrindo...' : 'Selecionar no Facebook'}
               </button>
               <button
                 type="button"
                 disabled={importingPdf || listingSync.running}
                 onClick={() => pdfBatchInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#121215] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-white/[0.2] disabled:opacity-40"
+                className="fb-btn-secondary px-4 py-2 text-[13px]"
               >
-                <FileText className="h-3.5 w-3.5" />
+                <FileText className="h-4 w-4" />
                 Importar PDF
               </button>
               <button
                 type="button"
                 onClick={() => void handleAdd()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#121215] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-white/[0.2]"
+                className="fb-btn-secondary px-4 py-2 text-[13px]"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus className="h-4 w-4" />
                 Criar manual
               </button>
             </div>
@@ -655,8 +655,8 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
         />
       ) : (
         <div className="grid gap-4 lg:grid-cols-12">
-          {/* List */}
-          <div className="divide-y divide-white/[0.06] self-start overflow-hidden rounded-xl border border-white/[0.08] bg-[#121215] lg:col-span-4">
+          {/* Lista de produtos */}
+          <div className="fb-card divide-y divide-fb-divider-subtle self-start overflow-hidden lg:col-span-4">
             {state.products.map((prod) => {
               const isSelected = selectedProduct?.id === prod.id;
               const pdfCount = prod.pdfDocuments?.length ?? 0;
@@ -666,35 +666,37 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                   key={prod.id}
                   type="button"
                   onClick={() => setSelectedId(prod.id)}
-                  className={`flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition ${
-                    isSelected ? 'bg-white/[0.07]' : 'hover:bg-white/[0.03]'
+                  className={`flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left transition ${
+                    isSelected ? 'bg-fb-active' : 'hover:bg-fb-hover'
                   }`}
                 >
                   <div className="min-w-0">
                     <div
-                      className={`truncate text-xs font-medium ${
-                        isSelected ? 'text-zinc-100' : 'text-zinc-300'
+                      className={`truncate text-[13.5px] font-semibold ${
+                        isSelected ? 'text-fb-blue-text' : 'text-fb-primary'
                       }`}
                     >
                       {prod.title || 'Sem título'}
                     </div>
-                    <div className="mt-1 flex items-center gap-1.5 text-[11px] text-zinc-500">
+                    <div className="mt-1 flex items-center gap-1.5 text-[12px] text-fb-secondary-text">
                       <StatusDot tone={statusTone(prod.status)} />
                       <span>{statusLabel(prod.status)}</span>
                       {prod.listedPrice !== undefined && (
-                        <span className="tabular-nums">· R$ {prod.listedPrice}</span>
+                        <span className="font-semibold text-fb-primary tabular-nums">
+                          · R$ {prod.listedPrice}
+                        </span>
                       )}
                       {hasListingId && (
                         <span
                           title="Vinculado a um anúncio do Facebook Marketplace"
-                          className="inline-flex items-center gap-0.5 text-emerald-400/80"
+                          className="inline-flex items-center gap-0.5 text-fb-blue"
                         >
-                          · <Store className="h-2.5 w-2.5" />
+                          · <Store className="h-3 w-3" />
                         </span>
                       )}
                       {pdfCount > 0 && (
-                        <span className="inline-flex items-center gap-0.5 text-zinc-400">
-                          · <FileText className="h-2.5 w-2.5" />
+                        <span className="inline-flex items-center gap-0.5 text-fb-secondary-text">
+                          · <FileText className="h-3 w-3" />
                           {pdfCount}
                         </span>
                       )}
@@ -705,16 +707,16 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
             })}
           </div>
 
-          {/* Editor */}
+          {/* Editor do produto */}
           {selectedProduct && (
-            <div className="space-y-5 rounded-xl border border-white/[0.08] bg-[#121215] p-5 lg:col-span-8">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
+            <div className="fb-card space-y-5 p-5 lg:col-span-8">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fb-divider-subtle pb-3.5">
                 <div className="min-w-0">
-                  <h3 className="truncate text-[13px] font-medium text-zinc-100">
+                  <h3 className="truncate text-[16px] font-bold text-fb-primary">
                     {selectedProduct.title || 'Editar produto'}
                   </h3>
                   {(selectedProduct.lastStudiedAt || selectedProduct.syncedFromMarketplaceAt) && (
-                    <p className="mt-0.5 font-mono text-[10px] text-zinc-500 tabular-nums">
+                    <p className="mt-0.5 font-mono text-[11px] text-fb-secondary-text tabular-nums">
                       {selectedProduct.syncedFromMarketplaceAt && (
                         <>
                           Sincronizado em{' '}
@@ -746,9 +748,9 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                       target="_blank"
                       rel="noreferrer"
                       title="Abrir anúncio no Facebook Marketplace"
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-[#18181c] px-2 py-1 text-[11px] text-zinc-300 transition hover:border-white/[0.22] hover:text-white"
+                      className="fb-btn-secondary px-2.5 py-1.5 text-[12px]"
                     >
-                      <ExternalLink className="h-3 w-3" />
+                      <ExternalLink className="h-3.5 w-3.5" />
                       Ver anúncio
                     </a>
                   )}
@@ -761,15 +763,15 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                         : 'Conecte um provedor de IA em IA & Modelos'
                     }
                     onClick={() => void handleStudyProduct(selectedProduct.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#18181c] px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-white/[0.24] hover:text-white disabled:opacity-40"
+                    className="fb-btn-tint px-2.5 py-1.5 text-[12px]"
                   >
-                    <Sparkles className="h-3 w-3" />
+                    <Sparkles className="h-3.5 w-3.5" />
                     {studyingId === selectedProduct.id ? 'Estudando...' : 'Estudar com IA'}
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleDelete(selectedProduct.id)}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-zinc-500 transition hover:bg-rose-500/10 hover:text-rose-300"
+                    className="fb-btn-danger-tint px-2.5 py-1.5 text-[12px]"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     Remover
@@ -958,16 +960,16 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
               </div>
 
               {/* PDF Context Documents */}
-              <div className="space-y-2.5 border-t border-white/[0.06] pt-4">
+              <div className="space-y-2.5 border-t border-fb-divider-subtle pt-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-xs font-medium text-zinc-300">PDFs de contexto</h4>
+                  <h4 className="text-[13px] font-bold text-fb-primary">PDFs de contexto</h4>
                   <button
                     type="button"
                     disabled={importingPdf}
                     onClick={() => pdfAttachInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-100 disabled:opacity-40"
+                    className="fb-btn-secondary px-2.5 py-1.5 text-[12px]"
                   >
-                    <Paperclip className="h-3 w-3" />
+                    <Paperclip className="h-3.5 w-3.5" />
                     {importingPdf ? 'Lendo...' : 'Anexar PDF'}
                   </button>
                   <input
@@ -986,21 +988,21 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                 </div>
 
                 {(selectedProduct.pdfDocuments ?? []).length === 0 ? (
-                  <p className="text-[11px] text-zinc-600">
+                  <p className="text-[12px] text-fb-secondary-text">
                     Nenhum PDF anexado. Anexe manuais, fichas técnicas ou Kits de Anúncio.
                   </p>
                 ) : (
-                  <div className="divide-y divide-white/[0.05] rounded-lg border border-white/[0.06] bg-[#0b0b0d]">
+                  <div className="divide-y divide-fb-divider-subtle rounded-lg border border-fb-divider-subtle bg-fb-surface-alt overflow-hidden">
                     {(selectedProduct.pdfDocuments ?? []).map((doc) => (
-                      <div key={doc.id} className="px-3 py-2.5 space-y-2">
+                      <div key={doc.id} className="px-3.5 py-2.5 space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <FileText className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                            <FileText className="h-4 w-4 shrink-0 text-fb-blue" />
                             <div className="min-w-0">
-                              <div className="truncate text-xs font-medium text-zinc-200">
+                              <div className="truncate text-[13px] font-semibold text-fb-primary">
                                 {doc.fileName}
                               </div>
-                              <div className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                              <div className="font-mono text-[11px] text-fb-secondary-text tabular-nums">
                                 {doc.pageCount} pág. · {doc.extractedText.length} chars
                                 {doc.sku ? ` · ${doc.sku}` : ''}
                               </div>
@@ -1016,24 +1018,24 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                                 );
                               })
                             }
-                            className="shrink-0 rounded-lg p-1 text-zinc-600 transition hover:bg-rose-500/10 hover:text-rose-300"
+                            className="fb-icon-circle h-7 w-7 shrink-0 hover:!bg-fb-red-soft hover:!text-fb-red-text"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
 
                         {doc.pendingChecks && doc.pendingChecks.length > 0 && (
-                          <p className="text-[11px] leading-relaxed text-amber-300/85">
+                          <p className="rounded-md bg-fb-amber-soft px-2.5 py-1.5 text-[12px] leading-snug text-fb-amber-text">
                             Pendente de conferência: {doc.pendingChecks.join(' · ')}
                           </p>
                         )}
 
                         <details className="group">
-                          <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[11px] text-zinc-500 transition hover:text-zinc-300">
-                            <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
+                          <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[12px] font-semibold text-fb-blue-text hover:underline">
+                            <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
                             Ver texto extraído
                           </summary>
-                          <pre className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-white/[0.05] bg-[#121215] p-2.5 font-sans text-[11px] leading-relaxed text-zinc-400">
+                          <pre className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-fb-divider-subtle bg-fb-surface p-2.5 font-sans text-[12px] leading-relaxed text-fb-secondary-text">
                             {doc.extractedText}
                           </pre>
                         </details>
@@ -1044,9 +1046,9 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
               </div>
 
               {/* FAQs */}
-              <div className="space-y-2.5 border-t border-white/[0.06] pt-4">
+              <div className="space-y-2.5 border-t border-fb-divider-subtle pt-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-medium text-zinc-300">FAQ do produto</h4>
+                  <h4 className="text-[13px] font-bold text-fb-primary">FAQ do produto</h4>
                   <button
                     type="button"
                     onClick={() =>
@@ -1054,15 +1056,17 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                         p.faqs.push({ id: crypto.randomUUID(), question: '', answer: '' });
                       })
                     }
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-100"
+                    className="fb-btn-secondary px-2.5 py-1.5 text-[12px]"
                   >
-                    <Plus className="h-3 w-3" />
+                    <Plus className="h-3.5 w-3.5" />
                     Adicionar
                   </button>
                 </div>
 
                 {selectedProduct.faqs.length === 0 ? (
-                  <p className="text-[11px] text-zinc-600">Nenhuma pergunta frequente adicionada.</p>
+                  <p className="text-[12px] text-fb-secondary-text">
+                    Nenhuma pergunta frequente adicionada.
+                  </p>
                 ) : (
                   <div className="space-y-2">
                     {selectedProduct.faqs.map((faq, idx) => (
@@ -1076,7 +1080,7 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                             })
                           }
                           placeholder="Pergunta"
-                          className="px-3 py-1.5 text-xs sm:col-span-5"
+                          className="px-3 py-2 text-[13px] sm:col-span-5"
                         />
                         <input
                           type="text"
@@ -1087,7 +1091,7 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                             })
                           }
                           placeholder="Resposta"
-                          className="px-3 py-1.5 text-xs sm:col-span-6"
+                          className="px-3 py-2 text-[13px] sm:col-span-6"
                         />
                         <button
                           type="button"
@@ -1097,7 +1101,7 @@ export function ProductsSection({ state, mutate }: ProductsSectionProps) {
                               p.faqs.splice(idx, 1);
                             })
                           }
-                          className="flex items-center justify-center rounded-lg p-1.5 text-zinc-600 transition hover:bg-rose-500/10 hover:text-rose-300 sm:col-span-1"
+                          className="fb-icon-circle h-8 w-8 self-center justify-self-center hover:!bg-fb-red-soft hover:!text-fb-red-text sm:col-span-1"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>

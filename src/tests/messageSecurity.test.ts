@@ -32,6 +32,28 @@ describe('messageSecurity (validação de remetente e URLs)', () => {
     );
     expect(okFromOptions.allowed).toBe(true);
 
+    const okFromOptionsTab = validateMessageSender(
+      { type: 'OPEN_LISTING_PICKER' },
+      {
+        id: EXT_ID,
+        url: `chrome-extension://${EXT_ID}/options.html`,
+        tab: { id: 42, url: `chrome-extension://${EXT_ID}/options.html` } as chrome.tabs.Tab,
+      },
+      EXT_ID
+    );
+    expect(okFromOptionsTab.allowed).toBe(true);
+
+    const blockedExternalFrameInOptionsTab = validateMessageSender(
+      { type: 'OPEN_LISTING_PICKER' },
+      {
+        id: EXT_ID,
+        url: 'https://evil.example.com/embed.html',
+        tab: { id: 42, url: `chrome-extension://${EXT_ID}/options.html` } as chrome.tabs.Tab,
+      },
+      EXT_ID
+    );
+    expect(blockedExternalFrameInOptionsTab.allowed).toBe(false);
+
     const blockedFromTab = validateMessageSender(
       { type: 'OPENROUTER_START_OAUTH' },
       {

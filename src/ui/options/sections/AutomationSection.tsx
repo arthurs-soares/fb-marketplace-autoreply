@@ -107,16 +107,16 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
     r.debounceSeconds <= 5 && r.globalCooldownSeconds <= 8 && r.maxTypingDelayMs <= 2000;
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-5">
       <header className="space-y-1">
-        <h2 className="text-base font-semibold tracking-tight text-zinc-100">Automação</h2>
-        <p className="text-xs text-zinc-500">
+        <h2 className="text-[20px] font-bold tracking-tight text-fb-primary">Automação</h2>
+        <p className="text-[13px] text-fb-secondary-text">
           Modo de resposta, velocidade e proteções de segurança.
         </p>
       </header>
 
-      {/* Mode & Confidence */}
-      <div className="space-y-5 rounded-xl border border-white/[0.08] bg-[#121215] p-5">
+      {/* Modo & Confiança */}
+      <div className="fb-card space-y-5 p-5">
         <div className="grid gap-5 sm:grid-cols-2">
           <Field
             label="Modo de operação"
@@ -140,7 +140,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
             label="Confiança mínima"
             hint="Abaixo desse valor, encaminha para revisão."
             action={
-              <span className="font-mono text-xs text-zinc-200 tabular-nums">
+              <span className="rounded-full bg-fb-active px-2 py-0.5 font-mono text-[12px] font-semibold text-fb-blue-text tabular-nums">
                 {Math.round(r.confidenceThreshold * 100)}%
               </span>
             }
@@ -159,12 +159,12 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
           </Field>
         </div>
 
-        {/* Speed preset + timings */}
-        <div className="space-y-4 border-t border-white/[0.06] pt-5">
+        {/* Temporização */}
+        <div className="space-y-4 border-t border-fb-divider-subtle pt-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-[13px] font-medium text-zinc-100">Temporização</h3>
-              <p className="text-[11px] text-zinc-500">
+              <h3 className="text-[15px] font-bold text-fb-primary">Temporização</h3>
+              <p className="text-[12.5px] text-fb-secondary-text">
                 Controle agrupamento de mensagens e ritmo de envio.
               </p>
             </div>
@@ -197,7 +197,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3.5 sm:grid-cols-3">
             <Field label="Debounce (s)">
               <input
                 type="number"
@@ -205,7 +205,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
                 max={90}
                 value={r.debounceSeconds}
                 onChange={(e) => setRule('debounceSeconds', Math.max(1, Number(e.target.value)))}
-                className="w-full px-3 py-2 text-xs tabular-nums"
+                className="w-full px-3 py-2 text-[13px] tabular-nums"
               />
             </Field>
 
@@ -218,7 +218,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
                 onChange={(e) =>
                   setRule('globalCooldownSeconds', Math.max(2, Number(e.target.value)))
                 }
-                className="w-full px-3 py-2 text-xs tabular-nums"
+                className="w-full px-3 py-2 text-[13px] tabular-nums"
               />
             </Field>
 
@@ -231,7 +231,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
                 onChange={(e) =>
                   setRule('maxAutoRepliesPerThread', Math.max(1, Number(e.target.value)))
                 }
-                className="w-full px-3 py-2 text-xs tabular-nums"
+                className="w-full px-3 py-2 text-[13px] tabular-nums"
               />
             </Field>
 
@@ -245,7 +245,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
                 onChange={(e) =>
                   setRule('minTypingDelayMs', Math.max(200, Number(e.target.value)))
                 }
-                className="w-full px-3 py-2 text-xs tabular-nums"
+                className="w-full px-3 py-2 text-[13px] tabular-nums"
               />
             </Field>
 
@@ -259,7 +259,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
                 onChange={(e) =>
                   setRule('maxTypingDelayMs', Math.max(r.minTypingDelayMs, Number(e.target.value)))
                 }
-                className="w-full px-3 py-2 text-xs tabular-nums"
+                className="w-full px-3 py-2 text-[13px] tabular-nums"
               />
             </Field>
 
@@ -272,15 +272,15 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
                 onChange={(e) =>
                   setRule('humanTakeoverHours', Math.max(1, Number(e.target.value)))
                 }
-                className="w-full px-3 py-2 text-xs tabular-nums"
+                className="w-full px-3 py-2 text-[13px] tabular-nums"
               />
             </Field>
           </div>
         </div>
       </div>
 
-      {/* Safeguards */}
-      <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#121215] px-5 py-4">
+      {/* Proteções de segurança */}
+      <div className="fb-card divide-y divide-fb-divider-subtle px-5 py-4">
         <Toggle
           checked={r.pauseOnHumanTakeover}
           onChange={(v) => setRule('pauseOnHumanTakeover', v)}
@@ -326,7 +326,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
                   type="time"
                   value={r.activeHoursStart}
                   onChange={(e) => setRule('activeHoursStart', e.target.value)}
-                  className="px-3 py-1.5 text-xs tabular-nums"
+                  className="px-3 py-2 text-[13px] tabular-nums"
                 />
               </Field>
               <Field label="Fim">
@@ -334,7 +334,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
                   type="time"
                   value={r.activeHoursEnd}
                   onChange={(e) => setRule('activeHoursEnd', e.target.value)}
-                  className="px-3 py-1.5 text-xs tabular-nums"
+                  className="px-3 py-2 text-[13px] tabular-nums"
                 />
               </Field>
             </div>
@@ -342,14 +342,14 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
         </div>
       </div>
 
-      {/* Discord Webhook Notifications */}
-      <div className="space-y-4 rounded-xl border border-white/[0.08] bg-[#121215] p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-3.5">
+      {/* Notificações no Discord (Webhook) */}
+      <div className="fb-card space-y-4 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-fb-divider-subtle pb-3.5">
           <div>
-            <h3 className="text-[13px] font-medium text-zinc-100">
+            <h3 className="text-[15px] font-bold text-fb-primary">
               Notificações no Discord (Webhook)
             </h3>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[12.5px] text-fb-secondary-text">
               Envia um alerta em um canal do Discord com menção ao vendedor sempre que a IA
               encaminhar uma conversa para intervenção humana.
             </p>
@@ -357,7 +357,7 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
           <Toggle
             checked={dw.enabled}
             onChange={(v) => void handleToggleDiscordEnabled(v)}
-            accent="emerald"
+            accent="blue"
             ariaLabel="Ativar notificações no Discord"
           />
         </div>
@@ -378,16 +378,16 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
                 value={dw.webhookUrl}
                 onChange={(e) => setDiscord('webhookUrl', e.target.value)}
                 placeholder="https://discord.com/api/webhooks/..."
-                className="w-full px-3 py-2 font-mono text-xs"
+                className="w-full px-3 py-2 font-mono text-[13px]"
               />
               <button
                 type="button"
                 onClick={() => setShowWebhookUrl((v) => !v)}
                 title={showWebhookUrl ? 'Ocultar URL' : 'Mostrar URL'}
                 aria-label={showWebhookUrl ? 'Ocultar URL do Webhook' : 'Mostrar URL do Webhook'}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-white/[0.08] bg-[#0b0b0d] text-zinc-400 transition hover:border-white/[0.18] hover:text-zinc-100"
+                className="fb-icon-circle h-9 w-9 shrink-0"
               >
-                {showWebhookUrl ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                {showWebhookUrl ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
           </Field>
@@ -397,11 +397,13 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
             className="sm:col-span-2"
             action={
               cleanUserId ? (
-                <span className="font-mono text-[10px] text-emerald-300">
+                <span className="rounded-full bg-fb-green-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-fb-green-text">
                   Menciona &lt;@{cleanUserId}&gt;
                 </span>
               ) : hasRawUserId ? (
-                <span className="text-[10px] text-amber-300">ID deve ter 15–22 dígitos</span>
+                <span className="rounded-full bg-fb-amber-soft px-2 py-0.5 text-[11px] font-semibold text-fb-amber-text">
+                  ID deve ter 15–22 dígitos
+                </span>
               ) : null
             }
             hint="No Discord: Configurações → Avançado → Modo Desenvolvedor, depois clique com o botão direito no seu perfil → Copiar ID do usuário. Deixe vazio para não mencionar."
@@ -411,12 +413,12 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
               value={dw.mentionUserId}
               onChange={(e) => setDiscord('mentionUserId', e.target.value)}
               placeholder="Ex: 123456789012345678"
-              className="w-full px-3 py-2 font-mono text-xs tabular-nums"
+              className="w-full px-3 py-2 font-mono text-[13px] tabular-nums"
             />
           </Field>
         </div>
 
-        <div className="divide-y divide-white/[0.06] border-t border-white/[0.06] pt-3">
+        <div className="divide-y divide-fb-divider-subtle border-t border-fb-divider-subtle pt-3">
           <Toggle
             size="sm"
             checked={dw.notifyInDraftMode}
@@ -433,14 +435,14 @@ export function AutomationSection({ state, mutate }: AutomationSectionProps) {
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-fb-divider-subtle pt-3">
           <button
             type="button"
             disabled={testingWebhook || !hasValidUrl}
             onClick={() => void handleTestDiscord()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#16161a] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/[0.22] hover:text-white disabled:opacity-40"
+            className="fb-btn-secondary px-3.5 py-2 text-[13px]"
           >
-            <BellRing className="h-3.5 w-3.5" />
+            <BellRing className="h-4 w-4 text-fb-blue" />
             {testingWebhook ? 'Enviando teste...' : 'Testar Webhook'}
           </button>
         </div>

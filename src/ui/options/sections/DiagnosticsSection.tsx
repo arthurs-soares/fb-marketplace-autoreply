@@ -94,24 +94,24 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
   };
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-5">
       <header className="space-y-1">
-        <h2 className="text-base font-semibold tracking-tight text-zinc-100">Diagnóstico</h2>
-        <p className="text-xs text-zinc-500">
+        <h2 className="text-[20px] font-bold tracking-tight text-fb-primary">Diagnóstico</h2>
+        <p className="text-[13px] text-fb-secondary-text">
           Verifique a leitura da aba aberta do Facebook Marketplace.
         </p>
       </header>
 
-      {/* Main actions */}
-      <div className="space-y-4 rounded-xl border border-white/[0.08] bg-[#121215] p-5">
+      {/* Ações principais */}
+      <div className="fb-card space-y-4 p-5">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void handleRunDiagnostics()}
             disabled={running}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 py-2 text-xs font-medium text-[#0b0b0d] transition hover:bg-white disabled:opacity-40"
+            className="fb-btn-primary px-4 py-2 text-[13px]"
           >
-            <ScanSearch className="h-3.5 w-3.5" />
+            <ScanSearch className="h-4 w-4" />
             {running ? 'Analisando...' : 'Testar seletores'}
           </button>
 
@@ -119,19 +119,19 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
             type="button"
             onClick={() => void handleForceScan()}
             disabled={forcing}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#18181c] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-white/[0.2] disabled:opacity-40"
+            className="fb-btn-secondary px-4 py-2 text-[13px]"
           >
-            <Play className="h-3 w-3" />
+            <Play className="h-3.5 w-3.5" />
             {forcing ? 'Disparando...' : 'Processar agora'}
           </button>
 
           <button
             type="button"
             onClick={() => sendRuntimeMessage({ type: 'OPEN_OR_FOCUS_MARKETPLACE' })}
-            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs text-zinc-400 transition hover:text-zinc-100"
+            className="fb-btn-tint px-3.5 py-2 text-[13px]"
           >
             Abrir Inbox
-            <ArrowUpRight className="h-3.5 w-3.5" />
+            <ArrowUpRight className="h-4 w-4" />
           </button>
         </div>
 
@@ -147,10 +147,12 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
         )}
 
         {diag && (
-          <div className="space-y-4 border-t border-white/[0.06] pt-4 text-xs">
+          <div className="space-y-4 border-t border-fb-divider-subtle pt-4 text-[13px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="truncate font-mono text-[11px] text-zinc-500">{diag.url}</span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-300">
+              <span className="truncate font-mono text-[11.5px] text-fb-secondary-text">
+                {diag.url}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-fb-surface-alt px-2.5 py-1 text-[12px] font-semibold text-fb-primary border border-fb-divider-subtle">
                 <StatusDot tone={diag.isMarketplace ? 'success' : 'danger'} />
                 {diag.isMarketplace
                   ? `Marketplace (${diag.marketplaceSignal})`
@@ -159,31 +161,35 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
             </div>
 
             {diag.snapshotPreview && (
-              <div className="space-y-2 rounded-lg border border-white/[0.06] bg-[#0b0b0d] p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <span className="font-medium text-zinc-200">
+              <div className="space-y-2 rounded-lg border border-fb-divider-subtle bg-fb-surface-alt p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                  <span className="font-semibold text-fb-primary">
                     {diag.snapshotPreview.buyerName} · {diag.snapshotPreview.listingTitle}
                   </span>
-                  <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                  <span className="font-mono text-[11px] text-fb-secondary-text tabular-nums">
                     {diag.snapshotPreview.messagesCount} msgs · última: {diag.snapshotPreview.lastMessageRole}
                   </span>
                 </div>
 
                 {diag.snapshotPreview.recentMessages &&
                   diag.snapshotPreview.recentMessages.length > 0 && (
-                    <div className="space-y-1 border-t border-white/[0.06] pt-2">
+                    <div className="space-y-1.5 border-t border-fb-divider-subtle pt-2">
                       {diag.snapshotPreview.recentMessages.map((m, i) => (
-                        <div key={i} className="flex items-baseline gap-2 text-[11px]">
+                        <div key={i} className="flex items-baseline gap-2 text-[12px]">
                           <span
-                            className={`shrink-0 font-mono text-[10px] ${
-                              m.role === 'buyer' ? 'text-zinc-200' : 'text-emerald-400'
+                            className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                              m.role === 'buyer'
+                                ? 'bg-fb-secondary text-fb-primary'
+                                : 'bg-fb-active text-fb-blue-text'
                             }`}
                           >
                             {m.role === 'buyer' ? 'COMP' : 'VOCÊ'}
                           </span>
-                          <span className="min-w-0 flex-1 truncate text-zinc-400">{m.text}</span>
+                          <span className="min-w-0 flex-1 truncate text-fb-secondary-text">
+                            {m.text}
+                          </span>
                           {m.roleReason && (
-                            <span className="shrink-0 font-mono text-[10px] text-zinc-600">
+                            <span className="shrink-0 font-mono text-[10.5px] text-fb-muted">
                               {m.roleReason}
                             </span>
                           )}
@@ -194,19 +200,21 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
               </div>
             )}
 
-            <div className="divide-y divide-white/[0.05] rounded-lg border border-white/[0.06] bg-[#0b0b0d]">
+            <div className="divide-y divide-fb-divider-subtle rounded-lg border border-fb-divider-subtle bg-fb-surface-alt overflow-hidden">
               {diag.items.map((item) => (
-                <div key={item.key} className="flex items-center justify-between gap-3 px-3 py-2">
+                <div key={item.key} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <StatusDot tone={item.found ? 'success' : 'danger'} />
                     <div className="min-w-0">
-                      <div className="text-xs text-zinc-200">{item.label}</div>
+                      <div className="text-[13px] font-medium text-fb-primary">{item.label}</div>
                       {item.sample && (
-                        <div className="truncate text-[10px] text-zinc-500">{item.sample}</div>
+                        <div className="truncate text-[11px] text-fb-secondary-text">
+                          {item.sample}
+                        </div>
                       )}
                     </div>
                   </div>
-                  <span className="shrink-0 font-mono text-[11px] text-zinc-500 tabular-nums">
+                  <span className="shrink-0 rounded-full bg-fb-secondary px-2 py-0.5 font-mono text-[11px] font-semibold text-fb-secondary-text tabular-nums">
                     {item.count}
                   </span>
                 </div>
@@ -216,18 +224,18 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
         )}
       </div>
 
-      {/* Paused or AI-disabled threads */}
+      {/* Conversas com IA desligada ou pausada */}
       {pausedThreads.length > 0 && (
-        <div className="space-y-3 rounded-xl border border-white/[0.08] bg-[#121215] p-5">
+        <div className="fb-card space-y-3 p-5">
           <div className="space-y-0.5">
-            <h3 className="text-[13px] font-medium text-zinc-100">
+            <h3 className="text-[15px] font-bold text-fb-primary">
               Conversas com IA desligada ou pausada
             </h3>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[12.5px] text-fb-secondary-text">
               Você também pode ligar ou desligar direto no botão flutuante de cada conversa no Facebook.
             </p>
           </div>
-          <div className="divide-y divide-white/[0.06]">
+          <div className="divide-y divide-fb-divider-subtle">
             {pausedThreads.map((ts) => {
               const displayName = ts.buyerName
                 ? ts.listingTitle
@@ -238,11 +246,11 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
               return (
                 <div
                   key={ts.threadId}
-                  className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-xs"
+                  className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-[13px]"
                 >
                   <div className="min-w-0">
-                    <div className="truncate font-medium text-zinc-200">{displayName}</div>
-                    <div className="text-[11px] text-zinc-500 tabular-nums">
+                    <div className="truncate font-semibold text-fb-primary">{displayName}</div>
+                    <div className="text-[12px] text-fb-secondary-text tabular-nums">
                       {isManualOff
                         ? 'IA desligada manualmente'
                         : `Pausada automaticamente até ${new Date(ts.humanPausedUntil!).toLocaleString('pt-BR')}`}
@@ -251,7 +259,7 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
                   <div className="flex shrink-0 items-center gap-2">
                     <Toggle
                       size="sm"
-                      accent="emerald"
+                      accent="blue"
                       checked={false}
                       onChange={(next) => {
                         if (next) {
@@ -277,23 +285,23 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
         </div>
       )}
 
-      {/* Collapsible Advanced CSS Overrides */}
-      <details className="group rounded-xl border border-white/[0.08] bg-[#121215]">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-3.5 text-[13px] font-medium text-zinc-300 transition hover:text-zinc-100">
+      {/* Seletores CSS avançados */}
+      <details className="fb-card group overflow-hidden">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-3.5 text-[14px] font-semibold text-fb-primary transition hover:bg-fb-hover">
           <span>
             Seletores CSS avançados
             {overridesCount > 0 && (
-              <span className="ml-2 text-[11px] text-zinc-500 tabular-nums">
-                ({overridesCount} ativo{overridesCount > 1 ? 's' : ''})
+              <span className="ml-2 rounded-full bg-fb-active px-2 py-0.5 text-[11px] font-semibold text-fb-blue-text tabular-nums">
+                {overridesCount} ativo{overridesCount > 1 ? 's' : ''}
               </span>
             )}
           </span>
-          <ChevronDown className="h-4 w-4 text-zinc-500 transition-transform group-open:rotate-180" />
+          <ChevronDown className="h-4 w-4 text-fb-secondary-text transition-transform group-open:rotate-180" />
         </summary>
 
-        <div className="space-y-4 border-t border-white/[0.06] px-5 py-4">
+        <div className="space-y-4 border-t border-fb-divider-subtle px-5 py-4">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[12.5px] text-fb-secondary-text">
               Preencha apenas se o Facebook alterar a estrutura da página.
             </p>
             <button
@@ -303,9 +311,9 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
                   draft.selectorOverrides = {};
                 })
               }
-              className="inline-flex shrink-0 items-center gap-1 text-[11px] text-zinc-400 transition hover:text-zinc-100"
+              className="fb-btn-secondary shrink-0 px-2.5 py-1 text-[12px]"
             >
-              <RotateCcw className="h-3 w-3" />
+              <RotateCcw className="h-3.5 w-3.5" />
               Restaurar
             </button>
           </div>
@@ -327,7 +335,7 @@ export function DiagnosticsSection({ state, mutate }: DiagnosticsSectionProps) {
                     });
                   }}
                   placeholder={field.placeholder}
-                  className="w-full px-3 py-1.5 font-mono text-[11px]"
+                  className="w-full px-3 py-2 font-mono text-[12px]"
                 />
               </Field>
             ))}

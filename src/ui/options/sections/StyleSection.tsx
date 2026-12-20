@@ -201,24 +201,24 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
   const sellerOriginCount = state.messageOrigins.filter((m) => m.usedForStyle).length;
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <h2 className="text-base font-semibold tracking-tight text-zinc-100">Estilo & Voz</h2>
-          <p className="text-xs text-zinc-500">
+          <h2 className="text-[20px] font-bold tracking-tight text-fb-primary">Estilo & Voz</h2>
+          <p className="text-[13px] text-fb-secondary-text">
             A IA estuda suas respostas reais no Marketplace para escrever de forma humanizada e
             parecida com você.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {scan.running ? (
             <button
               type="button"
               onClick={() => void handleStopScan()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-400/20"
+              className="inline-flex items-center gap-1.5 rounded-md bg-fb-amber-soft px-3 py-2 text-[13px] font-semibold text-fb-amber-text transition hover:brightness-95"
             >
-              <Square className="h-3 w-3 fill-current" />
+              <Square className="h-3.5 w-3.5 fill-current" />
               Cancelar coleta
             </button>
           ) : (
@@ -227,9 +227,9 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
               disabled={studying}
               onClick={() => void handleStartScan()}
               title="Abre todas as conversas do Inbox uma por vez, salva suas respostas reais e fecha cada bate-papo ao terminar"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#16161a] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/[0.22] hover:text-white disabled:opacity-40"
+              className="fb-btn-tint px-3.5 py-2 text-[13px]"
             >
-              <Inbox className="h-3.5 w-3.5" />
+              <Inbox className="h-4 w-4" />
               Coletar do Inbox
             </button>
           )}
@@ -245,9 +245,9 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                   : 'Analisa suas mensagens coletadas e atualiza seu perfil de estilo agora'
             }
             onClick={() => void handleStudyNow()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-medium text-[#0b0b0d] transition hover:bg-white disabled:opacity-40"
+            className="fb-btn-primary px-3.5 py-2 text-[13px]"
           >
-            <Sparkles className="h-3.5 w-3.5" />
+            <Sparkles className="h-4 w-4" />
             {studying ? 'Estudando...' : 'Estudar estilo agora'}
           </button>
         </div>
@@ -290,22 +290,22 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
       )}
 
       {/* Card 1: Automatic Learning Controls & Status */}
-      <div className="space-y-4 rounded-xl border border-white/[0.08] bg-[#121215] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3.5">
+      <div className="fb-card space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-fb-divider-subtle pb-3.5">
           <div className="flex items-center gap-2">
             <StatusDot
               tone={hasProfile && sl.applyToReplies ? 'success' : sl.samples.length > 0 ? 'warning' : 'neutral'}
               pulse={scan.running || studying}
             />
-            <div className="text-xs">
-              <span className="font-medium text-zinc-100">
+            <div className="text-[13px]">
+              <span className="font-bold text-fb-primary">
                 {hasProfile
                   ? sl.applyToReplies
                     ? 'Humanização ativa'
                     : 'Perfil pronto (desativado)'
                   : 'Aguardando 1º estudo'}
               </span>
-              <span className="ml-2 text-zinc-500 tabular-nums">
+              <span className="ml-2 text-fb-secondary-text tabular-nums">
                 {sl.samples.length} {sl.samples.length === 1 ? 'amostra' : 'amostras'}
                 {aiOriginCount > 0 && ` · ${aiOriginCount} da IA bloqueadas`}
               </span>
@@ -313,7 +313,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
           </div>
 
           {profile?.lastStudiedAt && (
-            <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+            <span className="font-mono text-[11px] text-fb-secondary-text tabular-nums">
               {profile.lastStudiedModel ?? 'IA'} · {profile.analyzedSampleCount} msgs ·{' '}
               {new Date(profile.lastStudiedAt).toLocaleString('pt-BR', {
                 day: '2-digit',
@@ -328,26 +328,26 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
         {/* Batch progress */}
         {sl.autoStudyEnabled && (
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+            <div className="flex items-center justify-between text-[12px] text-fb-secondary-text">
               <span>
                 {hasProfile
                   ? 'Próximo re-estudo automático'
                   : 'Progresso para o primeiro estudo automático'}
               </span>
-              <span className="font-mono tabular-nums text-zinc-300">
+              <span className="font-mono font-semibold tabular-nums text-fb-primary">
                 {batchCurrent} / {batchTarget} msgs
               </span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-fb-secondary">
               <div
-                className="h-full rounded-full bg-emerald-400/80 transition-all duration-300"
+                className="h-full rounded-full bg-fb-blue transition-all duration-300"
                 style={{ width: `${batchPct}%` }}
               />
             </div>
           </div>
         )}
 
-        <div className="divide-y divide-white/[0.06]">
+        <div className="divide-y divide-fb-divider-subtle">
           <Toggle
             checked={sl.applyToReplies}
             onChange={(v) =>
@@ -382,7 +382,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
           />
         </div>
 
-        <div className="border-t border-white/[0.06] pt-4">
+        <div className="border-t border-fb-divider-subtle pt-4">
           <Field
             label="Mensagens separadas (bolhas de chat)"
             hint={
@@ -411,7 +411,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
         </div>
 
         {sl.autoStudyEnabled && (
-          <div className="grid gap-3 border-t border-white/[0.06] pt-4 sm:grid-cols-2">
+          <div className="grid gap-3 border-t border-fb-divider-subtle pt-4 sm:grid-cols-2">
             <Field label="Mínimo para o 1º estudo (msgs)">
               <input
                 type="number"
@@ -423,7 +423,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                     d.minSamplesForFirstStudy = Math.max(3, Math.min(30, Number(e.target.value) || 5));
                   })
                 }
-                className="w-full px-3 py-2 text-xs tabular-nums"
+                className="w-full px-3 py-2 text-[13px] tabular-nums"
               />
             </Field>
 
@@ -438,7 +438,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                     d.reStudyEveryNSamples = Math.max(2, Math.min(50, Number(e.target.value) || 8));
                   })
                 }
-                className="w-full px-3 py-2 text-xs tabular-nums"
+                className="w-full px-3 py-2 text-[13px] tabular-nums"
               />
             </Field>
           </div>
@@ -448,7 +448,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
       {/* Card 2: Studied Behavioral Profile (Editable) */}
       {!profile ? (
         <EmptyState
-          icon={<Wand2 className="h-6 w-6 stroke-[1.5]" />}
+          icon={<Wand2 className="h-6 w-6 text-fb-blue stroke-[1.75]" />}
           title="Perfil de estilo ainda não gerado"
           description={`Use "Coletar do Inbox" para ler suas conversas recentes agora ou apenas continue respondendo no Marketplace — ao juntar ${sl.minSamplesForFirstStudy} mensagens reais, a IA cria seu perfil automaticamente.`}
           action={
@@ -457,9 +457,9 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                 type="button"
                 disabled={scan.running}
                 onClick={() => void handleStartScan()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 py-2 text-xs font-medium text-[#0b0b0d] transition hover:bg-white disabled:opacity-40"
+                className="fb-btn-primary px-4 py-2 text-[13px]"
               >
-                <Inbox className="h-3.5 w-3.5" />
+                <Inbox className="h-4 w-4" />
                 Coletar do Inbox
               </button>
               <button
@@ -468,31 +468,31 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                   setSamplesOpen(true);
                   setAddingManual(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#121215] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-white/[0.2]"
+                className="fb-btn-secondary px-4 py-2 text-[13px]"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus className="h-4 w-4" />
                 Adicionar exemplo manual
               </button>
             </div>
           }
         />
       ) : (
-        <div className="space-y-5 rounded-xl border border-white/[0.08] bg-[#121215] p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
+        <div className="fb-card space-y-5 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fb-divider-subtle pb-3">
             <div>
-              <h3 className="text-[13px] font-medium text-zinc-100">
+              <h3 className="text-[15px] font-bold text-fb-primary">
                 Perfil comportamental aprendido
               </h3>
-              <p className="text-[11px] text-zinc-500">
+              <p className="text-[12.5px] text-fb-secondary-text">
                 Você pode ajustar qualquer campo livremente; as notas fixas são sempre preservadas.
               </p>
             </div>
             <button
               type="button"
               onClick={handleResetProfile}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-zinc-500 transition hover:bg-rose-500/10 hover:text-rose-300"
+              className="fb-btn-danger-tint px-2.5 py-1.5 text-[12px]"
             >
-              <RotateCcw className="h-3 w-3" />
+              <RotateCcw className="h-3.5 w-3.5" />
               Resetar perfil
             </button>
           </div>
@@ -506,7 +506,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                   p.summary = e.target.value;
                 })
               }
-              className="w-full px-3 py-2 text-xs leading-relaxed"
+              className="w-full px-3 py-2 text-[13px] leading-relaxed"
             />
           </Field>
 
@@ -602,7 +602,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
           />
 
           {/* Vocabulary */}
-          <div className="grid gap-4 border-t border-white/[0.06] pt-4 sm:grid-cols-2">
+          <div className="grid gap-4 border-t border-fb-divider-subtle pt-4 sm:grid-cols-2">
             <Field label="Saudações típicas (vírgula)">
               <input
                 type="text"
@@ -665,8 +665,8 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
           </div>
 
           {/* Situational Patterns */}
-          <div className="space-y-3 border-t border-white/[0.06] pt-4">
-            <h4 className="text-xs font-medium text-zinc-300">Padrões por situação</h4>
+          <div className="space-y-3 border-t border-fb-divider-subtle pt-4">
+            <h4 className="text-[13px] font-bold text-fb-primary">Padrões por situação</h4>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Disponibilidade">
                 <input
@@ -741,7 +741,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
           </div>
 
           {/* Guidelines & Fixed Notes */}
-          <div className="space-y-4 border-t border-white/[0.06] pt-4">
+          <div className="space-y-4 border-t border-fb-divider-subtle pt-4">
             <Field
               label="Diretrizes comportamentais (1 por linha)"
               hint="Instruções práticas geradas pela IA a partir das suas mensagens reais."
@@ -778,13 +778,13 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
           </div>
 
           {/* Few-shot Examples */}
-          <div className="space-y-3 border-t border-white/[0.06] pt-4">
+          <div className="space-y-3 border-t border-fb-divider-subtle pt-4">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h4 className="text-xs font-medium text-zinc-300">
+                <h4 className="text-[13px] font-bold text-fb-primary">
                   Exemplos de referência ({profile.fewShotExamples.length})
                 </h4>
-                <p className="text-[11px] text-zinc-500">
+                <p className="text-[12px] text-fb-secondary-text">
                   Usados só como referência de ritmo e jeito de escrever (nunca copiam preços ou
                   fatos).
                 </p>
@@ -801,21 +801,21 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                     });
                   })
                 }
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-100"
+                className="fb-btn-secondary px-2.5 py-1.5 text-[12px]"
               >
-                <Plus className="h-3 w-3" />
+                <Plus className="h-3.5 w-3.5" />
                 Adicionar
               </button>
             </div>
 
             {profile.fewShotExamples.length === 0 ? (
-              <p className="text-[11px] text-zinc-600">Nenhum exemplo de referência salvo.</p>
+              <p className="text-[12px] text-fb-secondary-text">Nenhum exemplo de referência salvo.</p>
             ) : (
               <div className="space-y-2.5">
                 {profile.fewShotExamples.map((ex, idx) => (
                   <div
                     key={ex.id}
-                    className="space-y-2 rounded-lg border border-white/[0.06] bg-[#0b0b0d] p-3"
+                    className="space-y-2 rounded-lg border border-fb-divider-subtle bg-fb-surface-alt p-3"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <input
@@ -829,7 +829,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                           })
                         }
                         placeholder="Situação (ex: disponibilidade)"
-                        className="w-48 px-2 py-1 text-[11px] font-medium"
+                        className="w-48 px-2.5 py-1 text-[12px] font-semibold"
                       />
                       <button
                         type="button"
@@ -839,9 +839,9 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                             p.fewShotExamples = p.fewShotExamples.filter((item) => item.id !== ex.id);
                           })
                         }
-                        className="rounded p-1 text-zinc-500 transition hover:bg-rose-500/10 hover:text-rose-300"
+                        className="fb-icon-circle h-7 w-7 hover:!bg-fb-red-soft hover:!text-fb-red-text"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
 
@@ -857,7 +857,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                           })
                         }
                         placeholder="Comprador disse..."
-                        className="w-full px-2.5 py-1.5 text-xs"
+                        className="w-full px-2.5 py-1.5 text-[13px]"
                       />
                       <input
                         type="text"
@@ -870,7 +870,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                           })
                         }
                         placeholder="Você respondeu..."
-                        className="w-full px-2.5 py-1.5 text-xs"
+                        className="w-full px-2.5 py-1.5 text-[13px]"
                       />
                     </div>
                   </div>
@@ -882,30 +882,30 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
       )}
 
       {/* Card 3: Collected Samples & AI vs Seller Authorship Ledger */}
-      <div className="rounded-xl border border-white/[0.08] bg-[#121215]">
+      <div className="fb-card overflow-hidden">
         <button
           type="button"
           onClick={() => setSamplesOpen((v) => !v)}
-          className="flex w-full items-center justify-between gap-2 px-5 py-3.5 text-left transition hover:bg-white/[0.02]"
+          className="flex w-full items-center justify-between gap-2 px-5 py-3.5 text-left transition hover:bg-fb-hover"
         >
           <div>
-            <h3 className="text-[13px] font-medium text-zinc-100">
+            <h3 className="text-[14px] font-bold text-fb-primary">
               Amostras e autoria ({sl.samples.length} suas · {aiOriginCount} da IA bloqueadas)
             </h3>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[12px] text-fb-secondary-text">
               Separação salva entre mensagens respondidas pela IA (nunca estudadas) e pelo vendedor
               real.
             </p>
           </div>
           <ChevronDown
-            className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${
-              samplesOpen ? 'rotate-180 text-zinc-300' : ''
+            className={`h-4 w-4 shrink-0 text-fb-secondary-text transition-transform ${
+              samplesOpen ? 'rotate-180 text-fb-blue-text' : ''
             }`}
           />
         </button>
 
         {samplesOpen && (
-          <div className="space-y-4 border-t border-white/[0.06] px-5 py-4">
+          <div className="space-y-4 border-t border-fb-divider-subtle px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="w-72">
                 <SegmentedControl<'samples' | 'origins'>
@@ -927,9 +927,9 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                   <button
                     type="button"
                     onClick={() => setAddingManual((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-[#16161a] px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-white/[0.2]"
+                    className="fb-btn-secondary px-3 py-1.5 text-[12px]"
                   >
-                    <Plus className="h-3 w-3" />
+                    <Plus className="h-3.5 w-3.5" />
                     {addingManual ? 'Fechar formulário' : 'Exemplo manual'}
                   </button>
 
@@ -937,29 +937,29 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                     <button
                       type="button"
                       onClick={handleClearSamples}
-                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-zinc-500 transition hover:bg-rose-500/10 hover:text-rose-300"
+                      className="fb-btn-danger-tint px-2.5 py-1.5 text-[12px]"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 className="h-3.5 w-3.5" />
                       Limpar
                     </button>
                   )}
                 </div>
               ) : (
-                <span className="text-[11px] text-zinc-500 tabular-nums">
+                <span className="text-[12px] font-medium text-fb-secondary-text tabular-nums">
                   {sellerOriginCount} suas · {aiOriginCount} da IA
                 </span>
               )}
             </div>
 
             {samplesTab === 'samples' && addingManual && (
-              <div className="space-y-3 rounded-lg border border-white/[0.08] bg-[#0b0b0d] p-3.5">
+              <div className="space-y-3 rounded-lg border border-fb-divider-subtle bg-fb-surface-alt p-3.5">
                 <Field label="Pergunta do comprador (opcional)">
                   <input
                     type="text"
                     value={manualBuyer}
                     onChange={(e) => setManualBuyer(e.target.value)}
                     placeholder="Ex: Oi, ainda tá disponível? Faz menor valor?"
-                    className="w-full px-3 py-1.5 text-xs"
+                    className="w-full px-3 py-2 text-[13px]"
                   />
                 </Field>
                 <Field label="Como você responderia na prática">
@@ -968,7 +968,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                     value={manualSeller}
                     onChange={(e) => setManualSeller(e.target.value)}
                     placeholder="Ex: Opa, tá disponível sim! Esse já tá bem no limite mas se retirar hj consigo ver"
-                    className="w-full px-3 py-1.5 text-xs leading-relaxed"
+                    className="w-full px-3 py-2 text-[13px] leading-relaxed"
                   />
                 </Field>
                 <div className="flex justify-end">
@@ -976,7 +976,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                     type="button"
                     disabled={!manualSeller.trim()}
                     onClick={() => void handleAddManualSample()}
-                    className="rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-medium text-[#0b0b0d] transition hover:bg-white disabled:opacity-40"
+                    className="fb-btn-primary px-3.5 py-1.5 text-[13px]"
                   >
                     Salvar amostra
                   </button>
@@ -986,32 +986,32 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
 
             {samplesTab === 'samples' ? (
               sl.samples.length === 0 ? (
-                <p className="text-xs text-zinc-500">
+                <p className="text-[13px] text-fb-secondary-text">
                   Nenhuma amostra capturada ainda. Abra conversas no Facebook Marketplace Inbox ou
                   clique em "Coletar do Inbox".
                 </p>
               ) : (
                 <>
-                  <div className="divide-y divide-white/[0.05] rounded-lg border border-white/[0.06] bg-[#0b0b0d]">
+                  <div className="divide-y divide-fb-divider-subtle rounded-lg border border-fb-divider-subtle bg-fb-surface-alt overflow-hidden">
                     {visibleSamples.map((s) => (
                       <div key={s.id} className="space-y-1.5 px-3.5 py-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                              className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
                                 s.source === 'review_edit'
-                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  ? 'bg-fb-green-soft text-fb-green-text'
                                   : s.source === 'manual'
-                                    ? 'bg-sky-500/15 text-sky-300'
-                                    : 'bg-white/[0.06] text-zinc-400'
+                                    ? 'bg-fb-active text-fb-blue-text'
+                                    : 'bg-fb-secondary text-fb-secondary-text'
                               }`}
                             >
                               {SOURCE_LABELS[s.source]}
                             </span>
                             {s.wasMultiBubble && (
-                              <span className="text-[10px] text-zinc-500">· msgs seguidas</span>
+                              <span className="text-[11px] text-fb-secondary-text">· msgs seguidas</span>
                             )}
-                            <span className="font-mono text-[10px] text-zinc-600 tabular-nums">
+                            <span className="text-[11px] text-fb-muted tabular-nums">
                               {new Date(s.capturedAt).toLocaleDateString('pt-BR')}
                             </span>
                           </div>
@@ -1019,24 +1019,27 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                             type="button"
                             title="Excluir amostra"
                             onClick={() => handleDeleteSample(s.id)}
-                            className="rounded p-1 text-zinc-600 transition hover:bg-rose-500/10 hover:text-rose-300"
+                            className="fb-icon-circle h-7 w-7 hover:!bg-fb-red-soft hover:!text-fb-red-text"
                           >
-                            <Trash2 className="h-3 w-3" />
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
 
                         {s.buyerMessage && (
-                          <p className="text-[11px] text-zinc-500">
-                            <span className="text-zinc-600">Comprador:</span> {s.buyerMessage}
+                          <p className="text-[12px] text-fb-secondary-text">
+                            <span className="font-semibold text-fb-muted">Comprador:</span>{' '}
+                            {s.buyerMessage}
                           </p>
                         )}
                         {s.originalAiDraft && (
-                          <p className="text-[11px] text-zinc-500 line-through decoration-zinc-600">
-                            <span className="no-underline text-zinc-600">IA sugeriu:</span>{' '}
+                          <p className="text-[12px] text-fb-muted line-through">
+                            <span className="no-underline font-semibold">IA sugeriu:</span>{' '}
                             {s.originalAiDraft}
                           </p>
                         )}
-                        <p className="whitespace-pre-wrap text-xs text-zinc-200">{s.sellerReply}</p>
+                        <p className="whitespace-pre-wrap text-[13px] text-fb-primary">
+                          {s.sellerReply}
+                        </p>
                       </div>
                     ))}
                   </div>
@@ -1045,7 +1048,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                     <button
                       type="button"
                       onClick={() => setShowAllSamples((v) => !v)}
-                      className="text-xs text-zinc-400 transition hover:text-zinc-100"
+                      className="text-[13px] font-semibold text-fb-blue-text hover:underline"
                     >
                       {showAllSamples
                         ? 'Mostrar menos'
@@ -1055,34 +1058,34 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                 </>
               )
             ) : state.messageOrigins.length === 0 ? (
-              <p className="text-xs text-zinc-500">
+              <p className="text-[13px] text-fb-secondary-text">
                 Nenhum registro de autoria salvo ainda. Assim que a IA ou você responderem no
                 Marketplace, cada mensagem aparecerá aqui classificada.
               </p>
             ) : (
               <>
-                <div className="divide-y divide-white/[0.05] rounded-lg border border-white/[0.06] bg-[#0b0b0d]">
+                <div className="divide-y divide-fb-divider-subtle rounded-lg border border-fb-divider-subtle bg-fb-surface-alt overflow-hidden">
                   {visibleOrigins.map((rec) => (
                     <div key={rec.id} className="space-y-1 px-3.5 py-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
                               rec.usedForStyle
-                                ? 'bg-emerald-500/15 text-emerald-300'
-                                : 'bg-amber-500/15 text-amber-300'
+                                ? 'bg-fb-green-soft text-fb-green-text'
+                                : 'bg-fb-amber-soft text-fb-amber-text'
                             }`}
                           >
                             {ORIGIN_AUTHOR_LABELS[rec.author]}
                           </span>
-                          <span className="text-[10px] text-zinc-500">
+                          <span className="text-[11px] text-fb-secondary-text">
                             {rec.usedForStyle ? 'Usada p/ estudo' : 'Bloqueada p/ estudo'}
                           </span>
                           {rec.buyerName && (
-                            <span className="text-[10px] text-zinc-600">· {rec.buyerName}</span>
+                            <span className="text-[11px] text-fb-muted">· {rec.buyerName}</span>
                           )}
                         </div>
-                        <span className="font-mono text-[10px] text-zinc-600 tabular-nums">
+                        <span className="text-[11px] text-fb-muted tabular-nums">
                           {new Date(rec.timestamp).toLocaleString('pt-BR', {
                             day: '2-digit',
                             month: '2-digit',
@@ -1091,7 +1094,9 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                           })}
                         </span>
                       </div>
-                      <p className="whitespace-pre-wrap text-xs text-zinc-300">{rec.textPreview}</p>
+                      <p className="whitespace-pre-wrap text-[13px] text-fb-primary">
+                        {rec.textPreview}
+                      </p>
                     </div>
                   ))}
                 </div>
@@ -1100,7 +1105,7 @@ export function StyleSection({ state, mutate }: StyleSectionProps) {
                   <button
                     type="button"
                     onClick={() => setShowAllSamples((v) => !v)}
-                    className="text-xs text-zinc-400 transition hover:text-zinc-100"
+                    className="text-[13px] font-semibold text-fb-blue-text hover:underline"
                   >
                     {showAllSamples
                       ? 'Mostrar menos'

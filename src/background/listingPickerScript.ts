@@ -791,20 +791,41 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
     return best;
   };
 
+  const detectFacebookDarkMode = (): boolean => {
+    const candidates: Array<Element | null> = [
+      document.querySelector('div[role="main"]'),
+      document.body,
+      document.documentElement,
+    ];
+    for (const el of candidates) {
+      if (!(el instanceof HTMLElement)) continue;
+      const bg = window.getComputedStyle(el).backgroundColor;
+      const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+      if (!m) continue;
+      const alpha = m[4] !== undefined ? Number(m[4]) : 1;
+      if (alpha < 0.2) continue;
+      const lum = (0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3])) / 255;
+      return lum < 0.5;
+    }
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+  };
+
+  const isFbDark = detectFacebookDarkMode();
+
   const renderCardVisualState = (tracked: TrackedCard) => {
     const alreadySaved = isInCatalog(tracked);
     const btn = tracked.btnEl;
     if (tracked.selected) {
       btn.textContent = alreadySaved ? '✓ Atualizar' : '✓ Selecionado';
       Object.assign(btn.style, {
-        background: '#10b981',
-        color: '#052e16',
-        borderColor: '#34d399',
-        boxShadow: '0 4px 14px rgba(16, 185, 129, 0.4)',
+        background: '#0866ff',
+        color: '#ffffff',
+        borderColor: '#0866ff',
+        boxShadow: '0 4px 12px rgba(8, 102, 255, 0.38)',
       });
-      tracked.cardEl.style.outline = '2px solid #34d399';
+      tracked.cardEl.style.outline = '2px solid #0866ff';
       tracked.cardEl.style.outlineOffset = '-2px';
-      tracked.cardEl.style.borderRadius = '12px';
+      tracked.cardEl.style.borderRadius = '8px';
     } else {
       btn.textContent = tracked.isRejected
         ? 'Rejeitado'
@@ -813,17 +834,41 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
           : '+ Selecionar';
       Object.assign(btn.style, {
         background: tracked.isRejected
-          ? 'rgba(127, 29, 29, 0.88)'
+          ? isFbDark
+            ? 'rgba(240, 40, 73, 0.92)'
+            : '#fce8ec'
           : alreadySaved
-            ? 'rgba(24, 24, 27, 0.92)'
-            : 'rgba(11, 11, 13, 0.92)',
-        color: tracked.isRejected ? '#fecaca' : alreadySaved ? '#a1a1aa' : '#f4f4f5',
+            ? isFbDark
+              ? 'rgba(36, 37, 38, 0.96)'
+              : '#ebf5ff'
+            : isFbDark
+              ? 'rgba(36, 37, 38, 0.95)'
+              : 'rgba(255, 255, 255, 0.96)',
+        color: tracked.isRejected
+          ? isFbDark
+            ? '#ffffff'
+            : '#c81e3b'
+          : alreadySaved
+            ? isFbDark
+              ? '#4599ff'
+              : '#0064d1'
+            : isFbDark
+              ? '#e4e6eb'
+              : '#050505',
         borderColor: tracked.isRejected
-          ? 'rgba(248, 113, 113, 0.45)'
+          ? isFbDark
+            ? '#f02849'
+            : 'rgba(228, 30, 63, 0.35)'
           : alreadySaved
-            ? 'rgba(52, 211, 153, 0.35)'
-            : 'rgba(255, 255, 255, 0.22)',
-        boxShadow: '0 4px 12px rgba(0, 0, 0, 0.45)',
+            ? isFbDark
+              ? 'rgba(69, 153, 255, 0.45)'
+              : 'rgba(8, 102, 255, 0.3)'
+            : isFbDark
+              ? '#3e4042'
+              : '#ced0d4',
+        boxShadow: isFbDark
+          ? '0 2px 8px rgba(0, 0, 0, 0.45)'
+          : '0 2px 8px rgba(0, 0, 0, 0.16)',
       });
       tracked.cardEl.style.outline = '';
       tracked.cardEl.style.outlineOffset = '';
@@ -844,9 +889,9 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
   const shadowRoot = barHost.attachShadow({ mode: 'open' });
   const shadowStyle = document.createElement('style');
   shadowStyle.textContent = `
-    :host { all: initial; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    :host { all: initial; font-family: "Segoe UI", Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif; }
     * { box-sizing: border-box; }
-    button:focus-visible, input:focus-visible { outline: 2px solid #34d399; outline-offset: 2px; }
+    button:focus-visible, input:focus-visible { outline: 2px solid #0866ff; outline-offset: 2px; }
     @media (prefers-reduced-motion: reduce) {
       * { transition: none !important; animation: none !important; }
     }
@@ -863,14 +908,15 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
     justifyContent: 'center',
     gap: '10px',
     padding: '10px 14px',
-    borderRadius: '14px',
-    background: 'rgba(11, 11, 13, 0.96)',
-    color: '#f4f4f5',
-    border: '1px solid rgba(255, 255, 255, 0.16)',
-    boxShadow: '0 14px 40px rgba(0, 0, 0, 0.6)',
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-    fontSize: '12px',
-    backdropFilter: 'blur(10px)',
+    borderRadius: '10px',
+    background: isFbDark ? '#242526' : '#ffffff',
+    color: isFbDark ? '#e4e6eb' : '#050505',
+    border: isFbDark ? '1px solid #3e4042' : '1px solid #ced0d4',
+    boxShadow: isFbDark
+      ? '0 12px 28px rgba(0, 0, 0, 0.55), 0 2px 4px rgba(0, 0, 0, 0.3)'
+      : '0 12px 28px rgba(0, 0, 0, 0.2), 0 2px 4px rgba(0, 0, 0, 0.1)',
+    fontFamily: '"Segoe UI", Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif',
+    fontSize: '13px',
   });
 
   const dot = document.createElement('span');
@@ -878,12 +924,12 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
     width: '8px',
     height: '8px',
     borderRadius: '999px',
-    background: '#34d399',
+    background: '#0866ff',
     flexShrink: '0',
   });
 
   const statusTextEl = document.createElement('span');
-  statusTextEl.style.fontWeight = '500';
+  statusTextEl.style.fontWeight = '600';
   statusTextEl.style.whiteSpace = 'nowrap';
 
   const makeBtn = (label: string, variant: 'primary' | 'secondary' | 'warning' | 'ghost') => {
@@ -891,37 +937,40 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
     b.type = 'button';
     b.textContent = label;
     Object.assign(b.style, {
-      padding: '6px 11px',
-      borderRadius: '8px',
-      fontSize: '11.5px',
+      padding: '6px 12px',
+      borderRadius: '6px',
+      fontSize: '12.5px',
       fontWeight: '600',
       cursor: 'pointer',
-      transition: 'opacity 120ms ease',
+      transition: 'background-color 120ms ease, opacity 120ms ease',
       whiteSpace: 'nowrap',
-      border:
-        variant === 'primary'
-          ? '1px solid #34d399'
-          : variant === 'warning'
-            ? '1px solid rgba(251, 191, 36, 0.4)'
-            : variant === 'secondary'
-              ? '1px solid rgba(255, 255, 255, 0.16)'
-              : '1px solid transparent',
+      border: 'none',
       background:
         variant === 'primary'
-          ? '#10b981'
+          ? '#0866ff'
           : variant === 'warning'
-            ? 'rgba(251, 191, 36, 0.16)'
+            ? isFbDark
+              ? 'rgba(247, 185, 40, 0.2)'
+              : '#fef5dc'
             : variant === 'secondary'
-              ? 'rgba(255, 255, 255, 0.08)'
+              ? isFbDark
+                ? '#3a3b3c'
+                : '#e4e6eb'
               : 'transparent',
       color:
         variant === 'primary'
-          ? '#052e16'
+          ? '#ffffff'
           : variant === 'warning'
-            ? '#fde68a'
+            ? isFbDark
+              ? '#fcd364'
+              : '#9a6700'
             : variant === 'secondary'
-              ? '#e4e4e7'
-              : '#a1a1aa',
+              ? isFbDark
+                ? '#e4e6eb'
+                : '#050505'
+              : isFbDark
+                ? '#b0b3b8'
+                : '#65676b',
     });
     return b;
   };
@@ -930,9 +979,10 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
   Object.assign(aiLabel.style, {
     display: 'inline-flex',
     alignItems: 'center',
-    gap: '5px',
-    fontSize: '11.5px',
-    color: aiReady ? '#d4d4d8' : '#71717a',
+    gap: '6px',
+    fontSize: '12.5px',
+    fontWeight: '500',
+    color: aiReady ? (isFbDark ? '#e4e6eb' : '#050505') : isFbDark ? '#787a7e' : '#8a8d91',
     cursor: aiReady ? 'pointer' : 'not-allowed',
     userSelect: 'none',
   });
@@ -940,7 +990,7 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
   aiCheckbox.type = 'checkbox';
   aiCheckbox.checked = autoStudyWithAI;
   aiCheckbox.disabled = !aiReady;
-  aiCheckbox.style.accentColor = '#10b981';
+  aiCheckbox.style.accentColor = '#0866ff';
   aiCheckbox.addEventListener('change', () => {
     autoStudyWithAI = aiCheckbox.checked;
   });
@@ -1071,15 +1121,14 @@ export function mountListingPickerOverlayInPage(args: PickerMountArgs): void {
         top: '10px',
         right: '10px',
         zIndex: '25',
-        padding: '5px 10px',
+        padding: '6px 11px',
         borderRadius: '999px',
-        border: '1px solid rgba(255, 255, 255, 0.22)',
-        fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: '11.5px',
+        border: '1px solid transparent',
+        fontFamily: '"Segoe UI", Helvetica, Arial, -apple-system, sans-serif',
+        fontSize: '12px',
         fontWeight: '600',
         lineHeight: '1.1',
         cursor: 'pointer',
-        backdropFilter: 'blur(6px)',
         transition: 'all 120ms ease',
       });
 

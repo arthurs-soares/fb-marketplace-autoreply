@@ -54,30 +54,30 @@ export async function updateExtensionBadge(state?: ExtensionStorageState): Promi
 
   if (pendingCount > 0) {
     await chrome.action.setBadgeText({ text: pendingCount > 99 ? '99+' : String(pendingCount) });
-    await chrome.action.setBadgeBackgroundColor({ color: '#dc2626' });
+    await chrome.action.setBadgeBackgroundColor({ color: '#E41E3F' });
     return;
   }
 
   if (!current.rules.enabled) {
     await chrome.action.setBadgeText({ text: 'OFF' });
-    await chrome.action.setBadgeBackgroundColor({ color: '#475569' });
+    await chrome.action.setBadgeBackgroundColor({ color: '#65676B' });
     return;
   }
 
   if (!current.watchdog.contentScriptAlive) {
     await chrome.action.setBadgeText({ text: '!' });
-    await chrome.action.setBadgeBackgroundColor({ color: '#d97706' });
+    await chrome.action.setBadgeBackgroundColor({ color: '#F7B928' });
     return;
   }
 
   if (current.rules.mode === 'draft_only') {
     await chrome.action.setBadgeText({ text: 'TEST' });
-    await chrome.action.setBadgeBackgroundColor({ color: '#2563eb' });
+    await chrome.action.setBadgeBackgroundColor({ color: '#0866FF' });
     return;
   }
 
   await chrome.action.setBadgeText({ text: 'ON' });
-  await chrome.action.setBadgeBackgroundColor({ color: '#16a34a' });
+  await chrome.action.setBadgeBackgroundColor({ color: '#31A24C' });
 }
 
 async function pingTab(tabId: number): Promise<boolean> {

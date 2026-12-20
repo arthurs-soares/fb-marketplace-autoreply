@@ -107,11 +107,21 @@ export function validateMessageSender(
   }
 
   const msgType = (message as { type: string }).type;
+  const extensionOriginPrefix = `chrome-extension://${ownExtensionId}/`;
   const isFromTab = Boolean(sender.tab);
   const senderUrl = sender.tab?.url ?? sender.url;
+  const isExtensionDocument = sender.url
+    ? sender.url.startsWith(extensionOriginPrefix)
+    : Boolean(sender.tab?.url?.startsWith(extensionOriginPrefix));
+
+  // Páginas internas da extensão (options.html em aba, sidepanel.html, popup.html)
+  // recebem sender.tab preenchido quando abertas como aba do navegador.
+  if (isExtensionDocument) {
+    return { allowed: true };
+  }
 
   if (!isFromTab) {
-    if (sender.url && !sender.url.startsWith(`chrome-extension://${ownExtensionId}/`)) {
+    if (sender.url && !sender.url.startsWith(extensionOriginPrefix)) {
       return { allowed: false, reason: 'Origem da extensão inválida.' };
     }
     return { allowed: true };

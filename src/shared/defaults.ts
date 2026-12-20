@@ -178,7 +178,7 @@ export const DEFAULT_WATCHDOG_STATUS: WatchdogStatus = {
 export function createDefaultState(): ExtensionStorageState {
   return {
     schemaVersion: SCHEMA_VERSION,
-    uiTheme: 'dark',
+    uiTheme: 'light',
     provider: structuredClone(DEFAULT_PROVIDER_CONFIG),
     sellerProfile: structuredClone(DEFAULT_SELLER_PROFILE),
     styleLearning: structuredClone(DEFAULT_STYLE_LEARNING_STATE),

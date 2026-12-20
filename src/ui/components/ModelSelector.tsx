@@ -32,11 +32,11 @@ export function ModelSelector({
   }, [models, provider, onlyFree, search]);
 
   return (
-    <div className="space-y-3 rounded-xl border border-white/[0.08] bg-[#121215] p-4">
+    <div className="fb-card space-y-3 p-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="text-[13px] font-medium text-zinc-100">Modelo</h3>
-          <p className="text-[11px] text-zinc-500">
+          <h3 className="text-[15px] font-bold text-fb-primary">Modelo de IA</h3>
+          <p className="text-[12px] text-fb-secondary-text">
             Selecione na lista ou digite o ID diretamente.
           </p>
         </div>
@@ -44,9 +44,9 @@ export function ModelSelector({
           type="button"
           onClick={onRefresh}
           disabled={refreshing}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#18181c] px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:border-white/[0.16] hover:text-zinc-100 disabled:opacity-40"
+          className="fb-btn-secondary px-3 py-1.5 text-[12px]"
         >
-          <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
           {refreshing ? 'Atualizando' : 'Atualizar'}
         </button>
       </div>
@@ -58,18 +58,18 @@ export function ModelSelector({
         placeholder={
           provider === 'openrouter' ? 'google/gemini-2.5-flash' : 'gemini-2.5-flash'
         }
-        className="w-full px-3 py-2 font-mono text-xs text-zinc-100"
+        className="w-full px-3 py-2 font-mono text-[12.5px]"
       />
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[180px]">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-fb-secondary-text" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar modelo..."
-            className="w-full py-1.5 pl-8 pr-3 text-xs"
+            placeholder="Pesquisar modelo..."
+            className="w-full !rounded-full py-2 pl-9 pr-3.5 text-[13px]"
           />
         </div>
 
@@ -77,10 +77,10 @@ export function ModelSelector({
           <button
             type="button"
             onClick={() => setOnlyFree((v) => !v)}
-            className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
+            className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${
               onlyFree
-                ? 'border-white/25 bg-white/[0.1] text-zinc-100'
-                : 'border-white/[0.08] text-zinc-500 hover:border-white/[0.16] hover:text-zinc-300'
+                ? 'bg-fb-active text-fb-blue-text'
+                : 'bg-fb-secondary text-fb-primary hover:bg-fb-secondary-hover'
             }`}
           >
             Grátis (:free)
@@ -88,9 +88,9 @@ export function ModelSelector({
         )}
       </div>
 
-      <div className="max-h-56 overflow-y-auto rounded-lg border border-white/[0.06] bg-[#0b0b0d] divide-y divide-white/[0.05]">
+      <div className="max-h-56 overflow-y-auto rounded-lg border border-fb-divider-subtle bg-fb-surface-alt divide-y divide-fb-divider-subtle">
         {filtered.length === 0 ? (
-          <div className="px-4 py-6 text-center text-xs text-zinc-500">
+          <div className="px-4 py-6 text-center text-[13px] text-fb-secondary-text">
             {models.length === 0
               ? 'Conecte e clique em "Atualizar" para listar os modelos.'
               : 'Nenhum modelo encontrado para o filtro.'}
@@ -103,36 +103,36 @@ export function ModelSelector({
                 key={model.id}
                 type="button"
                 onClick={() => onSelect(model.id)}
-                className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition ${
-                  active ? 'bg-white/[0.07]' : 'hover:bg-white/[0.03]'
+                className={`flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition ${
+                  active ? 'bg-fb-active' : 'hover:bg-fb-hover'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-zinc-100">
-                    {active && <Check className="h-3.5 w-3.5" />}
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center text-fb-blue">
+                    {active && <Check className="h-4 w-4 stroke-[2.5]" />}
                   </span>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span
-                        className={`truncate text-xs font-medium ${
-                          active ? 'text-zinc-100' : 'text-zinc-300'
+                        className={`truncate text-[13px] font-semibold ${
+                          active ? 'text-fb-blue-text' : 'text-fb-primary'
                         }`}
                       >
                         {model.name}
                       </span>
                       {model.isFree && (
-                        <span className="rounded bg-white/[0.08] px-1.5 py-0.5 text-[10px] text-zinc-300">
+                        <span className="rounded-full bg-fb-green-soft px-2 py-0.5 text-[10px] font-semibold text-fb-green-text">
                           grátis
                         </span>
                       )}
                     </div>
-                    <div className="truncate font-mono text-[10px] text-zinc-500">
+                    <div className="truncate font-mono text-[11px] text-fb-secondary-text">
                       {model.id}
                     </div>
                   </div>
                 </div>
 
-                <div className="shrink-0 text-right font-mono text-[10px] text-zinc-500 tabular-nums">
+                <div className="shrink-0 text-right font-mono text-[11px] text-fb-secondary-text tabular-nums">
                   {model.contextLength ? <div>{Math.round(model.contextLength / 1000)}k</div> : null}
                   {model.promptPricePerMillion !== undefined && !model.isFree && (
                     <div>${model.promptPricePerMillion.toFixed(2)}/1M</div>

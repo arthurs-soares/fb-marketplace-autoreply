@@ -9,9 +9,9 @@ function applyResolvedTheme(theme: UiTheme): void {
   const resolved =
     theme === 'system'
       ? typeof window !== 'undefined' &&
-        window.matchMedia?.('(prefers-color-scheme: light)').matches
-        ? 'light'
-        : 'dark'
+        window.matchMedia?.('(prefers-color-scheme: dark)').matches
+        ? 'dark'
+        : 'light'
       : theme;
   document.documentElement.dataset.theme = resolved;
 }
@@ -70,10 +70,10 @@ export function useExtensionState() {
   }, []);
 
   useEffect(() => {
-    const theme = state.uiTheme ?? 'dark';
+    const theme = state.uiTheme ?? 'light';
     applyResolvedTheme(theme);
     if (theme !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const onChange = () => applyResolvedTheme('system');
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
