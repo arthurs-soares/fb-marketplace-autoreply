@@ -1,5 +1,6 @@
 import {
   Check,
+  MapPin,
   MessageSquare,
   Package,
   PanelRight,
@@ -28,6 +29,7 @@ import {
 import { sendRuntimeMessage, useExtensionState } from '../hooks/useExtensionState';
 import { useSidePanelOpener } from '../utils/sidePanel';
 import { AutomationSection } from './sections/AutomationSection';
+import { DeliveryGpsSection } from './sections/DeliveryGpsSection';
 import { DiagnosticsSection } from './sections/DiagnosticsSection';
 import { ProductsSection } from './sections/ProductsSection';
 import { ProfileSection } from './sections/ProfileSection';
@@ -38,6 +40,7 @@ type OptionsTab =
   | 'provider'
   | 'chat'
   | 'profile'
+  | 'delivery'
   | 'style'
   | 'products'
   | 'automation'
@@ -47,6 +50,7 @@ const NAV_ITEMS: Array<{ id: OptionsTab; label: string; icon: typeof Sparkles }>
   { id: 'provider', label: 'IA & Modelos', icon: Sparkles },
   { id: 'chat', label: 'Chat IA', icon: MessageSquare },
   { id: 'profile', label: 'Perfil', icon: User },
+  { id: 'delivery', label: 'Entrega & GPS', icon: MapPin },
   { id: 'style', label: 'Estilo & Voz', icon: Wand2 },
   { id: 'products', label: 'Produtos', icon: Package },
   { id: 'automation', label: 'Automação', icon: ShieldCheck },
@@ -56,6 +60,7 @@ const NAV_ITEMS: Array<{ id: OptionsTab; label: string; icon: typeof Sparkles }>
 type EditableSlice =
   | 'provider'
   | 'sellerProfile'
+  | 'deliveryGps'
   | 'styleLearning'
   | 'products'
   | 'rules'
@@ -65,6 +70,7 @@ type EditableSlice =
 interface DraftOverrides {
   provider?: Omit<ExtensionStorageState['provider'], 'cachedModels'>;
   sellerProfile?: ExtensionStorageState['sellerProfile'];
+  deliveryGps?: ExtensionStorageState['deliveryGps'];
   styleLearning?: Omit<ExtensionStorageState['styleLearning'], 'scanStatus'>;
   products?: ExtensionStorageState['products'];
   rules?: Omit<ExtensionStorageState['rules'], 'enabled'>;
@@ -75,6 +81,7 @@ interface DraftOverrides {
 const EDITABLE_SLICES: EditableSlice[] = [
   'provider',
   'sellerProfile',
+  'deliveryGps',
   'styleLearning',
   'products',
   'rules',
@@ -86,6 +93,7 @@ const TAB_DIRTY_SLICES: Record<OptionsTab, EditableSlice[]> = {
   provider: ['provider'],
   chat: [],
   profile: ['sellerProfile'],
+  delivery: ['deliveryGps'],
   style: ['styleLearning'],
   products: ['products'],
   automation: ['rules', 'discordWebhook'],
@@ -120,6 +128,9 @@ function applyDraftOverrides(
   }
   if (overrides.sellerProfile) {
     target.sellerProfile = overrides.sellerProfile;
+  }
+  if (overrides.deliveryGps) {
+    target.deliveryGps = overrides.deliveryGps;
   }
   if (overrides.styleLearning) {
     target.styleLearning = {
@@ -159,6 +170,7 @@ function cloneEditableWorkingState(
     ...base,
     provider: structuredClone(base.provider),
     sellerProfile: structuredClone(base.sellerProfile),
+    deliveryGps: structuredClone(base.deliveryGps),
     styleLearning: structuredClone(base.styleLearning),
     products: structuredClone(base.products),
     rules: structuredClone(base.rules),
@@ -171,6 +183,12 @@ export function OptionsApp() {
   const { state, loading, mutate } = useExtensionState();
   const openSidePanel = useSidePanelOpener();
   const [activeTab, setActiveTab] = useState<OptionsTab>('provider');
+  const [chatPrefill, setChatPrefill] = useState<string | undefined>(undefined);
+
+  const openCoachWithPrefill = useCallback((prefillText: string) => {
+    setChatPrefill(prefillText);
+    setActiveTab('chat');
+  }, []);
 
   const persistedRef = useRef(state);
   persistedRef.current = state;
@@ -596,12 +614,25 @@ export function OptionsApp() {
                   <AICoachChat
                     state={state}
                     variant="options"
+                    prefillText={chatPrefill}
+                    onConsumePrefill={() => setChatPrefill(undefined)}
                     onOpenProviderSettings={() => setActiveTab('provider')}
                   />
                 </section>
               )}
               {activeTab === 'profile' && (
-                <ProfileSection state={displayState} mutate={stageMutate} />
+                <ProfileSection
+                  state={displayState}
+                  mutate={stageMutate}
+                  onOpenDeliveryGps={() => setActiveTab('delivery')}
+                />
+              )}
+              {activeTab === 'delivery' && (
+                <DeliveryGpsSection
+                  state={displayState}
+                  mutate={stageMutate}
+                  onOpenCoachChat={openCoachWithPrefill}
+                />
               )}
               {activeTab === 'style' && (
                 <StyleSection

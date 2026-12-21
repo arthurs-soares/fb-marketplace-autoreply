@@ -30,13 +30,14 @@ const DOMAIN_BADGE: Record<CoachDomain, { label: string; tone: BadgeTone }> = {
   profile: { label: 'Perfil', tone: 'blue' },
   rules: { label: 'Automação', tone: 'amber' },
   product: { label: 'Produto', tone: 'green' },
+  delivery: { label: 'Entrega & GPS', tone: 'blue' },
 };
 
 const QUICK_PROMPTS = [
+  'Entrego grátis até 5 km, de 5 a 12 km racho 50% do Uber Flash e não entrego fora da minha cidade',
   'Deixa as respostas mais curtas e informais, sem parecer robô',
   "Para de usar 'Prezado' e 'Fico à disposição', começa com 'opa'",
   'Sempre divide respostas com mais de 1 ideia em 2 mensagens curtas',
-  'Me resume qual estilo e regras você está usando agora',
 ];
 
 function formatTime(ts: number): string {

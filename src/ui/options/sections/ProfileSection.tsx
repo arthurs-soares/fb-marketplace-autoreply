@@ -1,13 +1,16 @@
+import { MapPin } from 'lucide-react';
 import type { ExtensionStorageState, SellerProfile, ToneOfVoice } from '../../../shared/types';
-import { Field, SectionHeader, Select, Toggle } from '../../components/Primitives';
+import { Badge, Field, SectionHeader, Select, Toggle } from '../../components/Primitives';
 
 interface ProfileSectionProps {
   state: ExtensionStorageState;
   mutate: (updater: (draft: ExtensionStorageState) => void) => Promise<ExtensionStorageState>;
+  onOpenDeliveryGps?: () => void;
 }
 
-export function ProfileSection({ state, mutate }: ProfileSectionProps) {
+export function ProfileSection({ state, mutate, onOpenDeliveryGps }: ProfileSectionProps) {
   const p = state.sellerProfile;
+  const gps = state.deliveryGps;
 
   const updateField = <K extends keyof SellerProfile>(key: K, value: SellerProfile[K]) => {
     void mutate((draft) => {
@@ -67,13 +70,35 @@ export function ProfileSection({ state, mutate }: ProfileSectionProps) {
 
           <Field label="Entrega / envio" className="sm:col-span-2">
             {(id) => (
-              <textarea
-                id={id}
-                rows={2}
-                value={p.deliveryRules}
-                onChange={(e) => updateField('deliveryRules', e.target.value)}
-                className="w-full px-3 py-2 text-[13px] leading-relaxed"
-              />
+              <div className="space-y-2">
+                <textarea
+                  id={id}
+                  rows={2}
+                  value={p.deliveryRules}
+                  onChange={(e) => updateField('deliveryRules', e.target.value)}
+                  className="w-full px-3 py-2 text-[13px] leading-relaxed"
+                />
+                {onOpenDeliveryGps && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-fb-divider-subtle bg-fb-surface-alt px-3 py-2 text-[12px]">
+                    <div className="flex min-w-0 items-center gap-2 text-fb-secondary-text">
+                      <MapPin className="h-4 w-4 shrink-0 text-fb-blue" />
+                      <span className="truncate">
+                        {gps.enabled
+                          ? `GPS ativo · ${gps.tiers.length} faixa(s) e ${gps.placeRules.length} exceção(ões)`
+                          : 'Quer configurar raio de entrega no mapa, divisão de corrida ou bairros bloqueados?'}
+                      </span>
+                      {gps.enabled && <Badge tone="green">Ativo</Badge>}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onOpenDeliveryGps}
+                      className="shrink-0 font-semibold text-fb-blue-text hover:underline"
+                    >
+                      Abrir Entrega &amp; GPS
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
           </Field>
 

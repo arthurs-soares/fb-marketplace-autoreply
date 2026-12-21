@@ -2,6 +2,7 @@ import {
   BookmarkPlus,
   Check,
   ExternalLink,
+  MapPin,
   MessageSquare,
   Play,
   ScrollText,
@@ -428,6 +429,14 @@ export function SidePanelApp() {
                     {item.lastBuyerMessage}
                   </div>
 
+                  {/* Diagnóstico GPS da conversa */}
+                  {item.deliveryContext && (
+                    <div className="flex items-start gap-2 rounded-xl border border-fb-blue/20 bg-fb-active px-3 py-2 text-[12px] leading-snug text-fb-blue-text tabular-nums">
+                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>{item.deliveryContext.uiSummary}</span>
+                    </div>
+                  )}
+
                   {/* Motivo do escalonamento */}
                   <p className="rounded-xl bg-fb-amber-soft px-3 py-2 text-[12px] leading-snug text-fb-amber-text">
                     {item.reason}
@@ -780,6 +789,13 @@ export function SidePanelApp() {
                 {pgResult.decision.intent} ·{' '}
                 {pgResult.matchedProductTitle ?? 'Sem cadastro (Perfil Global)'}
               </div>
+
+              {pgResult.deliveryAssessment && (
+                <div className="flex items-start gap-2 rounded-xl border border-fb-blue/20 bg-fb-active px-3 py-2 text-[12px] leading-snug text-fb-blue-text tabular-nums">
+                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{pgResult.deliveryAssessment.uiSummary}</span>
+                </div>
+              )}
 
               <p className="text-[12px] leading-relaxed text-fb-secondary-text">
                 {pgResult.guard.reason}

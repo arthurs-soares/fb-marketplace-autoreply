@@ -530,6 +530,41 @@
     border-radius: 0.375rem;
     animation: fb-shimmer 1.6s ease-in-out infinite;
   }
+
+  .fb-leaflet-container {
+    z-index: 1;
+    background-color: var(--fb-surface-alt);
+    font-family: var(--font-sans);
+  }
+
+  .fb-leaflet-dark .leaflet-tile-pane {
+    filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(88%);
+  }
+
+  .fb-leaflet-container .leaflet-control-zoom a {
+    background-color: var(--fb-surface);
+    color: var(--fb-text-primary);
+    border-color: var(--fb-divider-subtle);
+  }
+
+  .fb-leaflet-container .leaflet-control-zoom a:hover {
+    background-color: var(--fb-hover);
+  }
+
+  .fb-leaflet-container .leaflet-control-attribution {
+    background-color: color-mix(in srgb, var(--fb-surface) 82%, transparent);
+    color: var(--fb-text-secondary);
+    font-size: 10px;
+  }
+
+  .fb-leaflet-container .leaflet-control-attribution a {
+    color: var(--fb-blue-text);
+  }
+
+  .fb-map-pin-wrapper {
+    background: transparent;
+    border: none;
+  }
 }
 
 @keyframes fb-shimmer {
