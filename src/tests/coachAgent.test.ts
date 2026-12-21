@@ -368,4 +368,82 @@ describe('coachAgent', () => {
     expect(state.rules.minTypingDelayMs).toBe(3000);
     expect(state.rules.maxTypingDelayMs).toBe(3000);
   });
+
+  it('aplica operações de Entrega & GPS pelo Chat IA e reverte com Undo', () => {
+    const state = createDefaultState();
+    expect(state.deliveryGps.enabled).toBe(false);
+
+    const result = applyCoachOperations(state, [
+      {
+        op: 'delivery_set_origin',
+        targetField: 'origin',
+        mode: 'replace',
+        originSpec: {
+          publicLabel: 'Pinheiros, São Paulo - SP',
+          queryText: 'Pinheiros, São Paulo - SP',
+          city: 'São Paulo',
+          state: 'SP',
+        },
+      },
+      {
+        op: 'delivery_set_ride_estimate',
+        targetField: 'rideEstimate',
+        mode: 'replace',
+        rideEstimateSpec: {
+          enabled: true,
+          baseFareBrl: 8,
+          perKmBrl: 2.5,
+          minFareBrl: 12,
+          serviceLabel: 'Uber Flash',
+        },
+      },
+      {
+        op: 'delivery_replace_tiers',
+        targetField: 'tiers',
+        mode: 'replace',
+        tiersSpec: [
+          {
+            label: 'Grátis perto',
+            minKm: 0,
+            maxKm: 7,
+            policyType: 'free',
+          },
+          {
+            label: 'Divide 50% Uber Flash',
+            minKm: 7,
+            maxKm: 15,
+            policyType: 'split_ride',
+            sellerSharePercent: 50,
+            quoteBehavior: 'show_estimate',
+          },
+        ],
+      },
+      {
+        op: 'delivery_upsert_place_rule',
+        targetField: 'placeRules',
+        mode: 'add',
+        placeRuleSpec: {
+          kind: 'blocked',
+          placeName: 'Guarulhos',
+          aliases: ['gru'],
+          policyType: 'no_delivery',
+        },
+      },
+    ]);
+
+    expect(state.deliveryGps.enabled).toBe(true);
+    expect(state.deliveryGps.origin.publicLabel).toBe('Pinheiros, São Paulo - SP');
+    expect(state.deliveryGps.rideEstimate.enabled).toBe(true);
+    expect(state.deliveryGps.rideEstimate.perKmBrl).toBe(2.5);
+    expect(state.deliveryGps.tiers).toHaveLength(2);
+    expect(state.deliveryGps.tiers[1].sellerSharePercent).toBe(50);
+    expect(state.deliveryGps.placeRules[0].placeName).toBe('Guarulhos');
+    expect(result.undoSnapshot?.deliveryGps).toBeDefined();
+
+    const reverted = revertCoachUndoSnapshot(state, result.undoSnapshot!);
+    expect(reverted).toBe(true);
+    expect(state.deliveryGps.enabled).toBe(false);
+    expect(state.deliveryGps.origin.publicLabel).toBe('');
+    expect(state.deliveryGps.placeRules).toHaveLength(0);
+  });
 });

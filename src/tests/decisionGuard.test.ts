@@ -488,4 +488,51 @@ describe('decisionGuard', () => {
       })?.guardCode
     ).toBe('MAX_TURNS_REACHED');
   });
+
+  it('escala por regra GPS e bloqueia vazamento de CEP privado do vendedor', () => {
+    const gpsEscalate = evaluateDecisionGuard({
+      decision: {
+        ...baseReply,
+        intent: 'delivery',
+        replyText: 'Consigo rachar 50%, vou confirmar o valor no app.',
+      },
+      rules: autoRules,
+      matchedProduct: sampleProduct,
+      lastBuyerMessage: 'Entrega na Lapa?',
+      lastBuyerHasOnlyMedia: false,
+      threadAutoReplyCount: 0,
+      deliveryAssessment: {
+        summary: {
+          status: 'matched_tier',
+          buyerQueryRaw: 'Lapa',
+          resolvedLabel: 'Lapa, São Paulo - SP',
+          matchConfidence: 'high',
+          effectiveKm: 5.2,
+          uiSummary: 'Lapa, São Paulo - SP · 5,2 km · Divide corrida 50%',
+        },
+        recommendedAction: 'escalate',
+        guardCode: 'DELIVERY_QUOTE_REQUIRED',
+        buyerQueryRaw: 'Lapa',
+        promptBlock: 'Escalar para cotar.',
+      },
+    });
+    expect(gpsEscalate.finalAction).toBe('escalate');
+    expect(gpsEscalate.guardCode).toBe('DELIVERY_QUOTE_REQUIRED');
+
+    const cepLeak = evaluateDecisionGuard({
+      decision: {
+        ...baseReply,
+        intent: 'location_pickup',
+        replyText: 'Estou perto do CEP 05422-000 em Pinheiros.',
+      },
+      rules: autoRules,
+      matchedProduct: sampleProduct,
+      lastBuyerMessage: 'Onde fica?',
+      lastBuyerHasOnlyMedia: false,
+      threadAutoReplyCount: 0,
+      sellerOriginCep: '05422-000',
+    });
+    expect(cepLeak.finalAction).toBe('escalate');
+    expect(cepLeak.guardCode).toBe('PRIVATE_ADDRESS_LEAK_PREVENTED');
+  });
 });

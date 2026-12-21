@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseDecisionJson } from '../core/ai/jsonParser';
 import { buildMarketplacePrompt, getBrasiliaTimeContext } from '../core/ai/promptBuilder';
-import { DEFAULT_SELLER_PROFILE } from '../shared/defaults';
+import { DEFAULT_DELIVERY_GPS_CONFIG, DEFAULT_SELLER_PROFILE } from '../shared/defaults';
 
 describe('jsonParser', () => {
   it('interpreta JSON limpo e envelopado em bloco markdown', () => {
@@ -327,5 +327,48 @@ describe('promptBuilder', () => {
     expect(prompt.userPrompt).toContain('Pergunta 14');
     // Mesmo com a resposta do vendedor fora da janela de 10 msgs, sabe que a conversa já está em andamento
     expect(prompt.userPrompt).toContain('REGRA DE SAUDAÇÃO (conversa em andamento)');
+  });
+
+  it('mantém política GPS estática no systemPrompt e análise dinâmica no userPrompt', () => {
+    const gps = {
+      ...structuredClone(DEFAULT_DELIVERY_GPS_CONFIG),
+      enabled: true,
+      origin: {
+        publicLabel: 'Pinheiros, São Paulo - SP',
+        queryText: '05422-000',
+        cep: '05422-000',
+        city: 'São Paulo',
+        state: 'SP',
+        countryCode: 'BR',
+        coords: { lat: -23.5666, lng: -46.6908 },
+      },
+    };
+    const prompt = buildMarketplacePrompt({
+      sellerProfile: DEFAULT_SELLER_PROFILE,
+      deliveryGps: gps,
+      deliveryAssessment: {
+        summary: {
+          status: 'matched_tier',
+          buyerQueryRaw: 'Tatuapé',
+          resolvedLabel: 'Tatuapé, São Paulo - SP',
+          matchConfidence: 'high',
+          effectiveKm: 11.2,
+          uiSummary: 'Tatuapé, São Paulo - SP · 11,2 km',
+        },
+        recommendedAction: 'reply',
+        buyerQueryRaw: 'Tatuapé',
+        promptBlock: '=== ANÁLISE GPS DETECTADA NESTA CONVERSA ===\nLocal do comprador: Tatuapé, São Paulo - SP',
+      },
+      matchedProduct: null,
+      listingTitle: 'Fone Bluetooth',
+      buyerName: 'Ana',
+      messages: [{ role: 'buyer', text: 'Moro no Tatuapé, vc entrega?' }],
+    });
+
+    expect(prompt.systemPrompt).toContain('POLÍTICA DE ENTREGA E COBERTURA GPS');
+    expect(prompt.systemPrompt).not.toContain('05422-000');
+    expect(prompt.systemPrompt).not.toContain('Tatuapé');
+    expect(prompt.userPrompt).toContain('ANÁLISE GPS DETECTADA NESTA CONVERSA');
+    expect(prompt.userPrompt).toContain('Tatuapé, São Paulo - SP');
   });
 });

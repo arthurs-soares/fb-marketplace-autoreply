@@ -171,4 +171,46 @@ describe('storage (chrome.storage.local, backup e sanitização)', () => {
     expect(trimmed.threadStates['t-0']).toBeUndefined();
     expect(trimmed.threadStates['t-509']).toBeDefined();
   });
+
+  it('preserva e sanitiza deliveryGps em merge, export e import de backup', () => {
+    const state = createDefaultState();
+    state.deliveryGps.enabled = true;
+    state.deliveryGps.origin.publicLabel = 'Pinheiros, São Paulo - SP';
+    state.deliveryGps.origin.coords = { lat: -23.5666, lng: -46.6908 };
+    state.deliveryGps.placeRules = [
+      {
+        id: 'p1',
+        kind: 'blocked',
+        placeName: 'Osasco',
+        aliases: [],
+        policyType: 'no_delivery',
+        quoteBehavior: 'explain_rule',
+        action: 'reply',
+      },
+    ];
+
+    const json = exportBackupJson(state, false);
+    const parsed = JSON.parse(json);
+    parsed.deliveryGps.urbanDetourFactor = 9; // deve sofrer clamp para 2
+    parsed.deliveryGps.tiers = [
+      {
+        id: 't1',
+        label: 'Teste',
+        minKm: -5,
+        maxKm: 2,
+        policyType: 'split_ride',
+        sellerSharePercent: 180,
+        quoteBehavior: 'explain_rule',
+        action: 'reply',
+      },
+    ];
+
+    const imported = parseBackupJson(JSON.stringify(parsed), createDefaultState());
+    expect(imported.deliveryGps.enabled).toBe(true);
+    expect(imported.deliveryGps.origin.publicLabel).toBe('Pinheiros, São Paulo - SP');
+    expect(imported.deliveryGps.urbanDetourFactor).toBe(2);
+    expect(imported.deliveryGps.tiers[0].minKm).toBe(0);
+    expect(imported.deliveryGps.tiers[0].sellerSharePercent).toBe(100);
+    expect(imported.deliveryGps.placeRules[0].placeName).toBe('Osasco');
+  });
 });
