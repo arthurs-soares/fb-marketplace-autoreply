@@ -1,11 +1,14 @@
 import type {
   AIReplyDecision,
   CoachChatMessage,
+  DeliveryAssessmentSummary,
+  DeliveryGpsConfig,
   GuardResult,
   ModelInfo,
   ProductItem,
   ProviderId,
   SelectorDiagnosticsResult,
+  SellerOriginLocation,
   SellerStyleProfile,
   StyleScanStatus,
   ThreadSnapshot,
@@ -113,7 +116,13 @@ export type ExtensionMessage =
   | {
       type: 'TEST_DISCORD_WEBHOOK';
       payload?: { webhookUrl?: string; mentionUserId?: string };
-    };
+    }
+  | { type: 'GEOCODE_SELLER_ORIGIN'; payload: { query: string } }
+  | {
+      type: 'TEST_DELIVERY_GPS';
+      payload: { query: string; configOverride?: DeliveryGpsConfig };
+    }
+  | { type: 'CLEAR_GEO_CACHE' };
 
 export type MessageResponse<T = unknown> =
   | { ok: true; data: T }
@@ -123,9 +132,21 @@ export interface PlaygroundResponseData {
   matchedProductTitle: string | null;
   decision: AIReplyDecision;
   guard: GuardResult;
+  deliveryAssessment?: DeliveryAssessmentSummary | null;
   provider: ProviderId;
   model: string;
   latencyMs: number;
+}
+
+export interface GeocodeOriginResponseData {
+  origin: SellerOriginLocation;
+}
+
+export interface TestDeliveryGpsResponseData {
+  assessment: DeliveryAssessmentSummary;
+  promptBlock: string;
+  recommendedAction: 'reply' | 'escalate';
+  guardCode?: string;
 }
 
 export interface ModelsResponseData {

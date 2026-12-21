@@ -216,6 +216,7 @@ export interface ReviewQueueItem {
   confidence: number;
   missingInfo: string[];
   guardCode?: string;
+  deliveryContext?: DeliveryAssessmentSummary;
   createdAt: number;
   status: 'pending' | 'sent' | 'dismissed';
 }
@@ -398,7 +399,7 @@ export interface StyleLearningState {
   scanStatus: StyleScanStatus;
 }
 
-export type CoachDomain = 'style' | 'profile' | 'rules' | 'product';
+export type CoachDomain = 'style' | 'profile' | 'rules' | 'product' | 'delivery';
 
 export interface CoachAppliedChange {
   id: string;
@@ -425,6 +426,7 @@ export interface CoachUndoSnapshot {
   };
   rules?: AutomationRules;
   products?: CoachProductUndoEntry[];
+  deliveryGps?: DeliveryGpsConfig;
 }
 
 export interface CoachChatMessage {
@@ -455,11 +457,130 @@ export interface DiscordWebhookConfig {
   notifyOnCriticalErrors: boolean;
 }
 
+export interface GeoCoordinates {
+  lat: number;
+  lng: number;
+}
+
+export interface SellerOriginLocation {
+  publicLabel: string;
+  queryText: string;
+  cep?: string;
+  neighborhood?: string;
+  city: string;
+  state: string;
+  countryCode: string;
+  coords: GeoCoordinates | null;
+  geocodedAt?: number;
+}
+
+export type DeliveryPolicyType =
+  | 'free'
+  | 'fixed_fee'
+  | 'per_km'
+  | 'split_ride'
+  | 'seller_subsidy_cap'
+  | 'buyer_pays_delivery'
+  | 'pickup_only'
+  | 'no_delivery'
+  | 'custom';
+
+export type RideQuoteBehavior =
+  | 'explain_rule'
+  | 'show_estimate'
+  | 'escalate_to_quote';
+
+export interface RideEstimateFormula {
+  enabled: boolean;
+  baseFareBrl: number;
+  perKmBrl: number;
+  minFareBrl: number;
+  serviceLabel: string;
+}
+
+export interface DeliveryZoneTier {
+  id: string;
+  label: string;
+  minKm: number;
+  maxKm: number | null;
+  policyType: DeliveryPolicyType;
+  deliveryMethod?: string;
+  fixedFeeBrl?: number;
+  perKmBrl?: number;
+  baseFeeBrl?: number;
+  sellerSharePercent?: number;
+  sellerSubsidyCapBrl?: number;
+  quoteBehavior: RideQuoteBehavior;
+  action: 'reply' | 'escalate';
+  customInstruction?: string;
+}
+
+export type PlaceRuleKind = 'blocked' | 'custom_policy';
+
+export interface DeliveryPlaceRule {
+  id: string;
+  kind: PlaceRuleKind;
+  placeName: string;
+  aliases: string[];
+  city?: string;
+  state?: string;
+  policyType: DeliveryPolicyType;
+  deliveryMethod?: string;
+  fixedFeeBrl?: number;
+  sellerSharePercent?: number;
+  sellerSubsidyCapBrl?: number;
+  quoteBehavior: RideQuoteBehavior;
+  action: 'reply' | 'escalate';
+  notes?: string;
+}
+
+export type DistanceCalculationMode = 'driving_with_fallback' | 'straight_line_adjusted';
+
+export interface DeliveryGpsConfig {
+  enabled: boolean;
+  origin: SellerOriginLocation;
+  distanceMode: DistanceCalculationMode;
+  urbanDetourFactor: number;
+  askLocationWhenMissing: boolean;
+  onUnresolvedLocation: 'ask_cep_or_neighborhood' | 'escalate';
+  allowMentionDistanceInReply: boolean;
+  rideEstimate: RideEstimateFormula;
+  tiers: DeliveryZoneTier[];
+  placeRules: DeliveryPlaceRule[];
+  extraNotes: string;
+}
+
+export interface DeliveryAssessmentSummary {
+  status:
+    | 'matched_place_rule'
+    | 'matched_tier'
+    | 'outside_all_tiers'
+    | 'delivery_asked_no_location'
+    | 'location_unresolved'
+    | 'location_ambiguous';
+  buyerQueryRaw?: string;
+  resolvedLabel?: string;
+  resolvedCoords?: GeoCoordinates;
+  matchConfidence: 'high' | 'medium' | 'low' | 'none';
+  straightLineKm?: number;
+  drivingKm?: number;
+  effectiveKm?: number;
+  estimatedMinutes?: number;
+  distanceSource?: 'osrm_driving' | 'estimated_detour' | 'place_rule_only';
+  matchedRuleLabel?: string;
+  effectivePolicy?: DeliveryPolicyType;
+  estimatedTotalRideBrl?: number;
+  estimatedBuyerCostBrl?: number;
+  estimatedSellerCostBrl?: number;
+  uiSummary: string;
+}
+
 export interface ExtensionStorageState {
   schemaVersion: number;
   uiTheme: UiTheme;
   provider: ProviderConfig;
   sellerProfile: SellerProfile;
+  deliveryGps: DeliveryGpsConfig;
   styleLearning: StyleLearningState;
   coachChat: CoachChatState;
   listingSync: ListingSyncStatus;

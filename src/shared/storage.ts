@@ -2,6 +2,7 @@ import { isValidDiscordWebhookUrl } from '../core/notifications/discordWebhook';
 import {
   createDefaultState,
   DEFAULT_COACH_CHAT_STATE,
+  DEFAULT_DELIVERY_GPS_CONFIG,
   DEFAULT_LISTING_SYNC_STATUS,
   DEFAULT_STYLE_LEARNING_STATE,
   DEFAULT_STYLE_SCAN_STATUS,
@@ -12,10 +13,17 @@ import type {
   ActivityLogEntry,
   CoachChatMessage,
   CoachChatState,
+  DeliveryGpsConfig,
+  DeliveryPlaceRule,
+  DeliveryPolicyType,
+  DeliveryZoneTier,
+  DistanceCalculationMode,
   ExtensionStorageState,
+  GeoCoordinates,
   ListingSyncStatus,
   ProductItem,
   ReviewQueueItem,
+  RideQuoteBehavior,
   SellerStyleProfile,
   StyleLearningState,
   ThreadState,
@@ -123,6 +131,235 @@ function normalizeUiTheme(raw: unknown): UiTheme {
   return 'light';
 }
 
+const VALID_DELIVERY_POLICIES = new Set<DeliveryPolicyType>([
+  'free',
+  'fixed_fee',
+  'per_km',
+  'split_ride',
+  'seller_subsidy_cap',
+  'buyer_pays_delivery',
+  'pickup_only',
+  'no_delivery',
+  'custom',
+]);
+
+const VALID_QUOTE_BEHAVIORS = new Set<RideQuoteBehavior>([
+  'explain_rule',
+  'show_estimate',
+  'escalate_to_quote',
+]);
+
+function clampFinite(raw: unknown, fallback: number, min: number, max: number): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return fallback;
+  return Math.max(min, Math.min(max, raw));
+}
+
+function sanitizeCoords(raw: unknown): GeoCoordinates | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Partial<GeoCoordinates>;
+  if (
+    typeof c.lat !== 'number' ||
+    typeof c.lng !== 'number' ||
+    !Number.isFinite(c.lat) ||
+    !Number.isFinite(c.lng) ||
+    c.lat < -90 ||
+    c.lat > 90 ||
+    c.lng < -180 ||
+    c.lng > 180
+  ) {
+    return null;
+  }
+  return { lat: c.lat, lng: c.lng };
+}
+
+function sanitizeTier(raw: unknown, idx: number): DeliveryZoneTier | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const t = raw as Partial<DeliveryZoneTier>;
+  const policyType: DeliveryPolicyType = VALID_DELIVERY_POLICIES.has(
+    t.policyType as DeliveryPolicyType
+  )
+    ? (t.policyType as DeliveryPolicyType)
+    : 'custom';
+  const minKm = Number(clampFinite(t.minKm, 0, 0, 500).toFixed(2));
+  const maxKm =
+    t.maxKm === null || t.maxKm === undefined
+      ? null
+      : Number(Math.max(minKm + 0.1, clampFinite(t.maxKm, minKm + 5, 0.1, 1000)).toFixed(2));
+  const quoteBehavior: RideQuoteBehavior = VALID_QUOTE_BEHAVIORS.has(
+    t.quoteBehavior as RideQuoteBehavior
+  )
+    ? (t.quoteBehavior as RideQuoteBehavior)
+    : 'explain_rule';
+  return {
+    id: typeof t.id === 'string' && t.id.trim() ? t.id.trim() : `tier-${idx}-${crypto.randomUUID()}`,
+    label: typeof t.label === 'string' ? t.label.trim().slice(0, 80) : `Faixa ${idx + 1}`,
+    minKm,
+    maxKm,
+    policyType,
+    deliveryMethod: typeof t.deliveryMethod === 'string' ? t.deliveryMethod.trim().slice(0, 80) : undefined,
+    fixedFeeBrl:
+      typeof t.fixedFeeBrl === 'number' && Number.isFinite(t.fixedFeeBrl)
+        ? Number(Math.max(0, t.fixedFeeBrl).toFixed(2))
+        : undefined,
+    perKmBrl:
+      typeof t.perKmBrl === 'number' && Number.isFinite(t.perKmBrl)
+        ? Number(Math.max(0, t.perKmBrl).toFixed(2))
+        : undefined,
+    baseFeeBrl:
+      typeof t.baseFeeBrl === 'number' && Number.isFinite(t.baseFeeBrl)
+        ? Number(Math.max(0, t.baseFeeBrl).toFixed(2))
+        : undefined,
+    sellerSharePercent:
+      typeof t.sellerSharePercent === 'number' && Number.isFinite(t.sellerSharePercent)
+        ? Math.round(clampFinite(t.sellerSharePercent, 50, 0, 100))
+        : undefined,
+    sellerSubsidyCapBrl:
+      typeof t.sellerSubsidyCapBrl === 'number' && Number.isFinite(t.sellerSubsidyCapBrl)
+        ? Number(Math.max(0, t.sellerSubsidyCapBrl).toFixed(2))
+        : undefined,
+    quoteBehavior,
+    action: t.action === 'escalate' ? 'escalate' : 'reply',
+    customInstruction:
+      typeof t.customInstruction === 'string' ? t.customInstruction.trim().slice(0, 260) : undefined,
+  };
+}
+
+function sanitizePlaceRule(raw: unknown, idx: number): DeliveryPlaceRule | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<DeliveryPlaceRule>;
+  const placeName = typeof r.placeName === 'string' ? r.placeName.trim().slice(0, 100) : '';
+  if (!placeName) return null;
+  const kind = r.kind === 'blocked' ? 'blocked' : 'custom_policy';
+  const defaultPolicy: DeliveryPolicyType = kind === 'blocked' ? 'no_delivery' : 'custom';
+  const policyType: DeliveryPolicyType = VALID_DELIVERY_POLICIES.has(
+    r.policyType as DeliveryPolicyType
+  )
+    ? (r.policyType as DeliveryPolicyType)
+    : defaultPolicy;
+  const quoteBehavior: RideQuoteBehavior = VALID_QUOTE_BEHAVIORS.has(
+    r.quoteBehavior as RideQuoteBehavior
+  )
+    ? (r.quoteBehavior as RideQuoteBehavior)
+    : 'explain_rule';
+  const aliases = Array.isArray(r.aliases)
+    ? r.aliases
+        .filter((a): a is string => typeof a === 'string')
+        .map((a) => a.trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 12)
+    : [];
+  return {
+    id: typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `place-${idx}-${crypto.randomUUID()}`,
+    kind,
+    placeName,
+    aliases,
+    city: typeof r.city === 'string' && r.city.trim() ? r.city.trim().slice(0, 80) : undefined,
+    state: typeof r.state === 'string' && r.state.trim() ? r.state.trim().toUpperCase().slice(0, 2) : undefined,
+    policyType,
+    deliveryMethod: typeof r.deliveryMethod === 'string' ? r.deliveryMethod.trim().slice(0, 80) : undefined,
+    fixedFeeBrl:
+      typeof r.fixedFeeBrl === 'number' && Number.isFinite(r.fixedFeeBrl)
+        ? Number(Math.max(0, r.fixedFeeBrl).toFixed(2))
+        : undefined,
+    sellerSharePercent:
+      typeof r.sellerSharePercent === 'number' && Number.isFinite(r.sellerSharePercent)
+        ? Math.round(clampFinite(r.sellerSharePercent, 50, 0, 100))
+        : undefined,
+    sellerSubsidyCapBrl:
+      typeof r.sellerSubsidyCapBrl === 'number' && Number.isFinite(r.sellerSubsidyCapBrl)
+        ? Number(Math.max(0, r.sellerSubsidyCapBrl).toFixed(2))
+        : undefined,
+    quoteBehavior,
+    action: r.action === 'escalate' ? 'escalate' : 'reply',
+    notes: typeof r.notes === 'string' ? r.notes.trim().slice(0, 260) : undefined,
+  };
+}
+
+export function mergeDeliveryGps(
+  raw: Partial<DeliveryGpsConfig> | undefined
+): DeliveryGpsConfig {
+  const defaults = structuredClone(DEFAULT_DELIVERY_GPS_CONFIG);
+  if (!raw || typeof raw !== 'object') return defaults;
+
+  const distanceMode: DistanceCalculationMode =
+    raw.distanceMode === 'straight_line_adjusted'
+      ? 'straight_line_adjusted'
+      : 'driving_with_fallback';
+
+  const tiers = Array.isArray(raw.tiers)
+    ? raw.tiers
+        .map((t, idx) => sanitizeTier(t, idx))
+        .filter((t): t is DeliveryZoneTier => t !== null)
+        .slice(0, 20)
+    : defaults.tiers;
+
+  const placeRules = Array.isArray(raw.placeRules)
+    ? raw.placeRules
+        .map((r, idx) => sanitizePlaceRule(r, idx))
+        .filter((r): r is DeliveryPlaceRule => r !== null)
+        .slice(0, 60)
+    : [];
+
+  return {
+    enabled: Boolean(raw.enabled),
+    origin: {
+      publicLabel:
+        typeof raw.origin?.publicLabel === 'string' ? raw.origin.publicLabel.slice(0, 120) : '',
+      queryText: typeof raw.origin?.queryText === 'string' ? raw.origin.queryText.slice(0, 160) : '',
+      cep: typeof raw.origin?.cep === 'string' && raw.origin.cep.trim() ? raw.origin.cep.trim() : undefined,
+      neighborhood:
+        typeof raw.origin?.neighborhood === 'string' && raw.origin.neighborhood.trim()
+          ? raw.origin.neighborhood.trim()
+          : undefined,
+      city: typeof raw.origin?.city === 'string' ? raw.origin.city.slice(0, 80) : '',
+      state:
+        typeof raw.origin?.state === 'string' ? raw.origin.state.trim().toUpperCase().slice(0, 2) : '',
+      countryCode:
+        typeof raw.origin?.countryCode === 'string' && raw.origin.countryCode.trim()
+          ? raw.origin.countryCode.trim().toUpperCase().slice(0, 2)
+          : 'BR',
+      coords: sanitizeCoords(raw.origin?.coords),
+      geocodedAt:
+        typeof raw.origin?.geocodedAt === 'number' && Number.isFinite(raw.origin.geocodedAt)
+          ? raw.origin.geocodedAt
+          : undefined,
+    },
+    distanceMode,
+    urbanDetourFactor: Number(
+      clampFinite(raw.urbanDetourFactor, defaults.urbanDetourFactor, 1.0, 2.0).toFixed(2)
+    ),
+    askLocationWhenMissing:
+      typeof raw.askLocationWhenMissing === 'boolean'
+        ? raw.askLocationWhenMissing
+        : defaults.askLocationWhenMissing,
+    onUnresolvedLocation:
+      raw.onUnresolvedLocation === 'escalate' ? 'escalate' : 'ask_cep_or_neighborhood',
+    allowMentionDistanceInReply:
+      typeof raw.allowMentionDistanceInReply === 'boolean'
+        ? raw.allowMentionDistanceInReply
+        : defaults.allowMentionDistanceInReply,
+    rideEstimate: {
+      enabled: Boolean(raw.rideEstimate?.enabled),
+      baseFareBrl: Number(
+        clampFinite(raw.rideEstimate?.baseFareBrl, defaults.rideEstimate.baseFareBrl, 0, 200).toFixed(2)
+      ),
+      perKmBrl: Number(
+        clampFinite(raw.rideEstimate?.perKmBrl, defaults.rideEstimate.perKmBrl, 0, 50).toFixed(2)
+      ),
+      minFareBrl: Number(
+        clampFinite(raw.rideEstimate?.minFareBrl, defaults.rideEstimate.minFareBrl, 0, 300).toFixed(2)
+      ),
+      serviceLabel:
+        typeof raw.rideEstimate?.serviceLabel === 'string' && raw.rideEstimate.serviceLabel.trim()
+          ? raw.rideEstimate.serviceLabel.trim().slice(0, 60)
+          : defaults.rideEstimate.serviceLabel,
+    },
+    tiers,
+    placeRules,
+    extraNotes: typeof raw.extraNotes === 'string' ? raw.extraNotes.slice(0, 800) : '',
+  };
+}
+
 function sanitizeListingUrlOrId(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   const trimmed = raw.trim();
@@ -195,6 +432,7 @@ function mergeWithDefaults(raw: Partial<ExtensionStorageState> | undefined): Ext
       ...defaults.sellerProfile,
       ...(raw.sellerProfile ?? {}),
     },
+    deliveryGps: mergeDeliveryGps(raw.deliveryGps),
     styleLearning: mergeStyleLearning(raw.styleLearning),
     coachChat: mergeCoachChat(raw.coachChat),
     listingSync: mergeListingSync(raw.listingSync),
@@ -406,6 +644,7 @@ export function exportBackupJson(state: ExtensionStorageState, includeSecrets: b
     schemaVersion: SCHEMA_VERSION,
     uiTheme: state.uiTheme,
     sellerProfile: state.sellerProfile,
+    deliveryGps: state.deliveryGps,
     styleLearning: {
       ...state.styleLearning,
       scanStatus: structuredClone(DEFAULT_STYLE_SCAN_STATUS),
@@ -454,6 +693,9 @@ export function parseBackupJson(
       ...next.sellerProfile,
       ...(parsed.sellerProfile as Partial<ExtensionStorageState['sellerProfile']>),
     };
+  }
+  if (parsed.deliveryGps && typeof parsed.deliveryGps === 'object') {
+    next.deliveryGps = mergeDeliveryGps(parsed.deliveryGps as Partial<DeliveryGpsConfig>);
   }
   if (parsed.styleLearning && typeof parsed.styleLearning === 'object') {
     next.styleLearning = mergeStyleLearning({
