@@ -9,6 +9,7 @@ import type {
 } from '../shared/types';
 import { capReplyBubbles } from './ai/jsonParser';
 import { getBrasiliaTimeContext, hasSellerRepliedBefore } from './ai/promptBuilder';
+import type { FullDeliveryAssessment } from './geo/deliveryZoneEngine';
 
 export interface GuardInput {
   decision: AIReplyDecision;
@@ -19,6 +20,8 @@ export interface GuardInput {
   threadAutoReplyCount: number;
   splitMessagesMode?: SplitMessagesMode;
   allowWhatsappInChat?: boolean;
+  deliveryAssessment?: FullDeliveryAssessment | null;
+  sellerOriginCep?: string;
   messages?: ChatMessage[];
   buyerName?: string;
   now?: number;
@@ -396,6 +399,8 @@ export function evaluateDecisionGuard(input: GuardInput): GuardResult {
     threadAutoReplyCount,
     splitMessagesMode = 'auto_by_style',
     allowWhatsappInChat = false,
+    deliveryAssessment = null,
+    sellerOriginCep,
     messages = [],
     buyerName,
     now,
@@ -567,6 +572,38 @@ export function evaluateDecisionGuard(input: GuardInput): GuardResult {
       reason: 'Texto da resposta inválido, vazio, longo demais ou contendo placeholder.',
       overriddenByGuard: true,
       guardCode: 'INVALID_REPLY_TEXT',
+    };
+  }
+
+  // 10.1. Proteção de privacidade: nunca vazar o CEP exato do vendedor na resposta automática
+  const originCepDigits = sellerOriginCep?.replace(/\D/g, '') ?? '';
+  if (originCepDigits.length === 8) {
+    const replyDigits = replyText.replace(/\D/g, '');
+    if (replyDigits.includes(originCepDigits)) {
+      return {
+        finalAction: 'escalate',
+        replyText,
+        replyMessages,
+        reason: 'Resposta gerada mencionou o CEP privado do vendedor.',
+        overriddenByGuard: true,
+        guardCode: 'PRIVATE_ADDRESS_LEAK_PREVENTED',
+      };
+    }
+  }
+
+  // 10.2. Trava determinística do sistema de Entrega & GPS (zona/cotação manual/local não resolvido)
+  const isDeliveryRelevant =
+    decision.intent === 'delivery' ||
+    decision.intent === 'location_pickup' ||
+    Boolean(deliveryAssessment?.buyerQueryRaw);
+  if (deliveryAssessment?.recommendedAction === 'escalate' && isDeliveryRelevant) {
+    return {
+      finalAction: 'escalate',
+      replyText,
+      replyMessages,
+      reason: `Regra GPS requer revisão humana: ${deliveryAssessment.summary.uiSummary}`,
+      overriddenByGuard: true,
+      guardCode: deliveryAssessment.guardCode ?? 'DELIVERY_ZONE_ESCALATE',
     };
   }
 

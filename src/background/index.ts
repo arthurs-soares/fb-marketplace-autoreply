@@ -22,14 +22,25 @@ import {
   sendDiscordWebhook,
 } from '../core/notifications/discordWebhook';
 import { evaluateDecisionGuard } from '../core/decisionGuard';
+import {
+  analyzeConversationDelivery,
+  buildOriginFromGeocode,
+  clearGeoCache,
+  geocodeLocation,
+  hasGeoHostPermission,
+  testDeliveryLocationQuery,
+  type FullDeliveryAssessment,
+} from '../core/geo';
 import { matchProduct } from '../core/productMatcher';
 import type {
   CoachChatResponseData,
   ExtensionMessage,
+  GeocodeOriginResponseData,
   MessageResponse,
   ModelsResponseData,
   PlaygroundResponseData,
   StudyProductResponseData,
+  TestDeliveryGpsResponseData,
 } from '../shared/messages';
 import {
   appendLog,
@@ -523,10 +534,21 @@ async function handleMessage(
       ];
 
       const shouldUseStyle = useStyleProfile ?? state.styleLearning.applyToReplies;
+      let deliveryAssessment: FullDeliveryAssessment | null = null;
+      if (state.deliveryGps?.enabled) {
+        try {
+          deliveryAssessment = await analyzeConversationDelivery(state.deliveryGps, messages);
+        } catch {
+          deliveryAssessment = null;
+        }
+      }
+
       const prompt = buildMarketplacePrompt({
         sellerProfile: state.sellerProfile,
         styleProfile: shouldUseStyle ? state.styleLearning.profile : null,
         splitMessagesMode: state.styleLearning.splitMessagesMode,
+        deliveryGps: state.deliveryGps,
+        deliveryAssessment,
         matchedProduct,
         listingTitle: listingTitle || matchedProduct?.title || 'Anúncio de teste',
         listingPriceText,
@@ -548,6 +570,8 @@ async function handleMessage(
         threadAutoReplyCount: 0,
         splitMessagesMode: state.styleLearning.splitMessagesMode,
         allowWhatsappInChat: state.sellerProfile.allowWhatsappInChat,
+        deliveryAssessment,
+        sellerOriginCep: state.deliveryGps?.origin.cep,
         messages,
         buyerName: 'Comprador (Teste)',
       });
@@ -556,6 +580,7 @@ async function handleMessage(
         matchedProductTitle: matchedProduct?.title ?? null,
         decision,
         guard,
+        deliveryAssessment: deliveryAssessment?.summary ?? null,
         provider: state.provider.activeProvider,
         model: getActiveModelName(state.provider),
         latencyMs: Math.round(performance.now() - started),
@@ -765,6 +790,38 @@ async function handleMessage(
       const latencyMs = Math.round(performance.now() - started);
       let createdAssistant!: CoachChatMessage;
       let appliedCount = 0;
+      const originChangedOp = turnResult.operations.some((op) => op.op === 'delivery_set_origin');
+
+      // Se o Chat IA atualizou o ponto base de entrega, tenta geocodificar automaticamente
+      let geocodedOriginNote: string | null = null;
+      let geocodedOrigin: ReturnType<typeof buildOriginFromGeocode> | null = null;
+      if (originChangedOp) {
+        const originOp = [...turnResult.operations]
+          .reverse()
+          .find((op) => op.op === 'delivery_set_origin');
+        const originQuery =
+          originOp?.originSpec?.cep ||
+          originOp?.originSpec?.queryText ||
+          [originOp?.originSpec?.publicLabel, originOp?.originSpec?.city, originOp?.originSpec?.state]
+            .filter(Boolean)
+            .join(', ');
+        if (originQuery?.trim()) {
+          const hasPerm = await hasGeoHostPermission();
+          if (hasPerm) {
+            try {
+              const place = await geocodeLocation(originQuery.trim());
+              if (place) {
+                geocodedOrigin = buildOriginFromGeocode(originQuery.trim(), place);
+              }
+            } catch {
+              geocodedOrigin = null;
+            }
+          } else {
+            geocodedOriginNote =
+              'Para posicionar seu ponto no mapa e calcular distâncias, abra a aba Entrega & GPS e clique em "Liberar acesso ao mapa/GPS".';
+          }
+        }
+      }
 
       const updated = await updateState((draft) => {
         const now = Date.now();
@@ -776,7 +833,17 @@ async function handleMessage(
         };
 
         const outcome = applyCoachOperations(draft, turnResult.operations);
+        if (geocodedOrigin) {
+          draft.deliveryGps.origin = {
+            ...geocodedOrigin,
+            publicLabel: draft.deliveryGps.origin.publicLabel || geocodedOrigin.publicLabel,
+          };
+        }
         appliedCount = outcome.appliedChanges.length;
+        const skippedNotes = [
+          ...outcome.skippedNotes,
+          ...(geocodedOriginNote ? [geocodedOriginNote] : []),
+        ];
 
         createdAssistant = {
           id: crypto.randomUUID(),
@@ -784,7 +851,7 @@ async function handleMessage(
           content: turnResult.reply,
           createdAt: now + 1,
           appliedChanges: outcome.appliedChanges.length > 0 ? outcome.appliedChanges : undefined,
-          skippedNotes: outcome.skippedNotes.length > 0 ? outcome.skippedNotes : undefined,
+          skippedNotes: skippedNotes.length > 0 ? skippedNotes : undefined,
           undoSnapshot: outcome.undoSnapshot,
           provider: activeProvider,
           model: activeModel,
@@ -895,6 +962,63 @@ async function handleMessage(
         });
         return { ok: false, error: errMsg };
       }
+    }
+
+    case 'GEOCODE_SELLER_ORIGIN': {
+      const query = message.payload.query.trim();
+      if (!query) {
+        return { ok: false, error: 'Informe um CEP, bairro ou cidade para localizar.' };
+      }
+      const hasPerm = await hasGeoHostPermission();
+      if (!hasPerm) {
+        return {
+          ok: false,
+          error:
+            'Permissão opcional de mapa/GPS não concedida. Autorize o acesso aos serviços de mapa para localizar o ponto base.',
+        };
+      }
+      const place = await geocodeLocation(query);
+      if (!place) {
+        return {
+          ok: false,
+          error:
+            'Não encontramos esse local no mapa. Tente incluir cidade e UF (ex.: "Pinheiros, São Paulo - SP") ou informar um CEP.',
+        };
+      }
+      const data: GeocodeOriginResponseData = {
+        origin: buildOriginFromGeocode(query, place),
+      };
+      return { ok: true, data };
+    }
+
+    case 'TEST_DELIVERY_GPS': {
+      const query = message.payload.query.trim();
+      if (!query) {
+        return { ok: false, error: 'Digite um bairro, cidade ou CEP para simular.' };
+      }
+      const hasPerm = await hasGeoHostPermission();
+      if (!hasPerm) {
+        return {
+          ok: false,
+          error:
+            'Permissão opcional de mapa/GPS não concedida. Clique em "Liberar acesso ao mapa/GPS" primeiro.',
+        };
+      }
+      const state = await loadState();
+      const effectiveConfig = message.payload.configOverride ?? state.deliveryGps;
+      const result = await testDeliveryLocationQuery(effectiveConfig, query);
+      const data: TestDeliveryGpsResponseData = {
+        assessment: result.summary,
+        promptBlock: result.promptBlock,
+        recommendedAction: result.recommendedAction,
+        guardCode: result.guardCode,
+      };
+      return { ok: true, data };
+    }
+
+    case 'CLEAR_GEO_CACHE': {
+      await clearGeoCache();
+      return { ok: true, data: { cleared: true } };
     }
 
     default:

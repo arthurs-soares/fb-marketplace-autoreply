@@ -9,6 +9,10 @@ import {
   evaluatePreAiGuard,
   splitDraftIntoBubbles,
 } from '../core/decisionGuard';
+import {
+  analyzeConversationDelivery,
+  type FullDeliveryAssessment,
+} from '../core/geo';
 import { matchProduct } from '../core/productMatcher';
 import { checkThreadEligibility } from '../core/rateLimiter';
 import {
@@ -29,6 +33,7 @@ import {
 } from '../shared/storage';
 import type {
   ActivityLogEntry,
+  DeliveryAssessmentSummary,
   ExtensionStorageState,
   MessageIntent,
   MessageOriginAuthor,
@@ -259,6 +264,7 @@ async function escalateThreadToReview(params: {
   confidence: number;
   missingInfo: string[];
   guardCode?: string;
+  deliveryContext?: DeliveryAssessmentSummary;
   forceDiscord?: boolean;
   notifyDiscord?: boolean;
   logEntry: Omit<ActivityLogEntry, 'id' | 'timestamp'>;
@@ -294,6 +300,7 @@ async function escalateThreadToReview(params: {
       confidence: params.confidence,
       missingInfo: params.missingInfo,
       guardCode: params.guardCode,
+      deliveryContext: params.deliveryContext,
     });
     createdReviewId = item.id;
     appendLog(draft, params.logEntry);
@@ -594,10 +601,23 @@ export async function processThreadCandidate(
     const hasSellerReplied =
       (threadStateBefore?.autoReplyCount ?? 0) > 0 ||
       snapshot.messages.some((m) => m.role === 'seller');
+
+    let deliveryAssessment: FullDeliveryAssessment | null = null;
+    if (state.deliveryGps?.enabled) {
+      try {
+        deliveryAssessment = await analyzeConversationDelivery(state.deliveryGps, snapshot.messages);
+      } catch {
+        // Falha de rede no GPS nunca deve interromper o fluxo de atendimento
+        deliveryAssessment = null;
+      }
+    }
+
     const prompt = buildMarketplacePrompt({
       sellerProfile: state.sellerProfile,
       styleProfile: state.styleLearning.applyToReplies ? state.styleLearning.profile : null,
       splitMessagesMode: state.styleLearning.splitMessagesMode,
+      deliveryGps: state.deliveryGps,
+      deliveryAssessment,
       matchedProduct: match.product,
       listingTitle: snapshot.listingTitle,
       listingPriceText: snapshot.listingPriceText,
@@ -670,6 +690,8 @@ export async function processThreadCandidate(
       threadAutoReplyCount: threadStateBefore?.autoReplyCount ?? 0,
       splitMessagesMode: state.styleLearning.splitMessagesMode,
       allowWhatsappInChat: state.sellerProfile.allowWhatsappInChat,
+      deliveryAssessment,
+      sellerOriginCep: state.deliveryGps?.origin.cep,
       messages: snapshot.messages,
       buyerName: snapshot.buyerName,
     });
@@ -710,6 +732,7 @@ export async function processThreadCandidate(
         confidence: decision.confidence,
         missingInfo: decision.missingInfo ?? [],
         guardCode: guard.guardCode,
+        deliveryContext: deliveryAssessment?.summary,
         forceDiscord: force,
         logEntry: {
           level: 'warning',
@@ -722,7 +745,7 @@ export async function processThreadCandidate(
           tokensUsed: decision.usage?.totalTokens,
           latencyMs: aiLatencyMs,
           summary: `Encaminhado para revisão humana (${Math.round(decision.confidence * 100)}% · ${decision.intent})`,
-          detail: `${guard.reason}${guard.guardCode ? ` [${guard.guardCode}]` : ''} | Msg: "${snapshot.lastBuyerMessageText.slice(0, 120)}"`,
+          detail: `${guard.reason}${guard.guardCode ? ` [${guard.guardCode}]` : ''}${deliveryAssessment ? ` | GPS: ${deliveryAssessment.summary.uiSummary}` : ''} | Msg: "${snapshot.lastBuyerMessageText.slice(0, 120)}"`,
         },
       });
       return;
@@ -863,7 +886,7 @@ export async function processThreadCandidate(
           tokensUsed: decision.usage?.totalTokens,
           latencyMs: aiLatencyMs,
           summary: `Respondido automaticamente${sentCount > 1 ? ` em ${sentCount} msgs` : ''} (${Math.round(decision.confidence * 100)}% · ${decision.intent})${viaInfo}`,
-          detail: `Comprador: "${snapshot.lastBuyerMessageText.slice(0, 100)}" → Resposta: "${sentJoined.slice(0, 180)}"`,
+          detail: `Comprador: "${snapshot.lastBuyerMessageText.slice(0, 100)}"${deliveryAssessment ? ` | GPS: ${deliveryAssessment.summary.uiSummary}` : ''} → Resposta: "${sentJoined.slice(0, 180)}"`,
         });
       });
       await updateExtensionBadge(updated);

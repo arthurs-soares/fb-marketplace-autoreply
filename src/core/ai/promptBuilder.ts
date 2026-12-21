@@ -1,16 +1,23 @@
 import type {
   ChatMessage,
+  DeliveryGpsConfig,
   ProductItem,
   SellerProfile,
   SellerStyleProfile,
   SplitMessagesMode,
 } from '../../shared/types';
+import {
+  formatDeliveryPolicyForSystemPrompt,
+  type FullDeliveryAssessment,
+} from '../geo/deliveryZoneEngine';
 import { hasMeaningfulStyleProfile } from './styleAnalyzer';
 
 export interface PromptBuildInput {
   sellerProfile: SellerProfile;
   styleProfile?: SellerStyleProfile | null;
   splitMessagesMode?: SplitMessagesMode;
+  deliveryGps?: DeliveryGpsConfig;
+  deliveryAssessment?: FullDeliveryAssessment | null;
   matchedProduct: ProductItem | null;
   listingTitle: string;
   listingPriceText?: string;
@@ -274,6 +281,8 @@ export function buildMarketplacePrompt(input: PromptBuildInput): BuiltPrompt {
     sellerProfile,
     styleProfile,
     splitMessagesMode = 'auto_by_style',
+    deliveryGps,
+    deliveryAssessment,
     matchedProduct,
     listingTitle,
     listingPriceText,
@@ -341,6 +350,10 @@ export function buildMarketplacePrompt(input: PromptBuildInput): BuiltPrompt {
 
   if (sellerProfile.generalRules.trim()) {
     systemLines.push(`Instruções gerais: ${sellerProfile.generalRules.trim()}`);
+  }
+
+  if (deliveryGps?.enabled) {
+    systemLines.push('', formatDeliveryPolicyForSystemPrompt(deliveryGps));
   }
 
   if (activeStyle) {
@@ -445,6 +458,7 @@ export function buildMarketplacePrompt(input: PromptBuildInput): BuiltPrompt {
     `Horário atual em Brasília (BRT): ${brt.formattedDateTime}.`,
     greetingRule,
     ...dynamicGreetingExtras,
+    deliveryAssessment?.promptBlock ? `\n${deliveryAssessment.promptBlock}` : '',
     '',
     omittedCount > 0
       ? `Histórico recente (${omittedCount} msgs anteriores omitidas):`

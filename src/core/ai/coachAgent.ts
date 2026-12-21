@@ -5,10 +5,15 @@ import type {
   CoachChatMessage,
   CoachProductUndoEntry,
   CoachUndoSnapshot,
+  DeliveryPlaceRule,
+  DeliveryPolicyType,
+  DeliveryZoneTier,
+  DistanceCalculationMode,
   ExtensionStorageState,
   MinPricePolicy,
   ProductItem,
   ProductStatus,
+  RideQuoteBehavior,
   SellerProfile,
   SellerStyleProfile,
   SellerStyleSituationalPatterns,
@@ -16,6 +21,7 @@ import type {
   SplitMessagesMode,
   ToneOfVoice,
 } from '../../shared/types';
+import { describePolicyShort, normalizeDeliveryTiers } from '../geo/deliveryZoneEngine';
 import { dedupeStringList, parseLlmJsonObject } from './jsonParser';
 import { getBrasiliaTimeContext, type ConversationTurn, type BuiltPrompt } from './promptBuilder';
 import { generateParsedJsonWithRetry, type TokenUsage } from './provider';
@@ -34,9 +40,65 @@ export type CoachOperationType =
   | 'rules_set_field'
   | 'product_set_field'
   | 'product_upsert_faq'
-  | 'product_remove_faq';
+  | 'product_remove_faq'
+  | 'delivery_set_setting'
+  | 'delivery_set_origin'
+  | 'delivery_set_ride_estimate'
+  | 'delivery_upsert_tier'
+  | 'delivery_replace_tiers'
+  | 'delivery_remove_tier'
+  | 'delivery_upsert_place_rule'
+  | 'delivery_remove_place_rule';
 
 export type CoachOperationMode = 'replace' | 'append' | 'add' | 'remove' | 'clear';
+
+export interface CoachDeliveryOriginSpec {
+  publicLabel?: string;
+  queryText?: string;
+  cep?: string;
+  city?: string;
+  state?: string;
+}
+
+export interface CoachRideEstimateSpec {
+  enabled?: boolean;
+  baseFareBrl?: number;
+  perKmBrl?: number;
+  minFareBrl?: number;
+  serviceLabel?: string;
+}
+
+export interface CoachDeliveryTierSpec {
+  label?: string;
+  minKm: number;
+  maxKm?: number | null;
+  policyType: DeliveryPolicyType;
+  deliveryMethod?: string;
+  fixedFeeBrl?: number | null;
+  perKmBrl?: number | null;
+  baseFeeBrl?: number | null;
+  sellerSharePercent?: number | null;
+  sellerSubsidyCapBrl?: number | null;
+  quoteBehavior?: RideQuoteBehavior;
+  action?: 'reply' | 'escalate';
+  customInstruction?: string;
+}
+
+export interface CoachDeliveryPlaceRuleSpec {
+  kind: 'blocked' | 'custom_policy';
+  placeName: string;
+  aliases?: string[];
+  city?: string;
+  state?: string;
+  policyType?: DeliveryPolicyType;
+  deliveryMethod?: string;
+  fixedFeeBrl?: number | null;
+  sellerSharePercent?: number | null;
+  sellerSubsidyCapBrl?: number | null;
+  quoteBehavior?: RideQuoteBehavior;
+  action?: 'reply' | 'escalate';
+  notes?: string;
+}
 
 export interface CoachOperation {
   op: CoachOperationType;
@@ -52,6 +114,11 @@ export interface CoachOperation {
   exampleSituation?: string;
   exampleBuyer?: string;
   exampleSeller?: string;
+  originSpec?: CoachDeliveryOriginSpec;
+  rideEstimateSpec?: CoachRideEstimateSpec;
+  tierSpec?: CoachDeliveryTierSpec;
+  tiersSpec?: CoachDeliveryTierSpec[];
+  placeRuleSpec?: CoachDeliveryPlaceRuleSpec;
 }
 
 export interface CoachTurnResult {
@@ -80,9 +147,76 @@ const VALID_OPS = new Set<CoachOperationType>([
   'product_set_field',
   'product_upsert_faq',
   'product_remove_faq',
+  'delivery_set_setting',
+  'delivery_set_origin',
+  'delivery_set_ride_estimate',
+  'delivery_upsert_tier',
+  'delivery_replace_tiers',
+  'delivery_remove_tier',
+  'delivery_upsert_place_rule',
+  'delivery_remove_place_rule',
 ]);
 
 const VALID_MODES = new Set<CoachOperationMode>(['replace', 'append', 'add', 'remove', 'clear']);
+
+const VALID_DELIVERY_POLICIES = new Set<DeliveryPolicyType>([
+  'free',
+  'fixed_fee',
+  'per_km',
+  'split_ride',
+  'seller_subsidy_cap',
+  'buyer_pays_delivery',
+  'pickup_only',
+  'no_delivery',
+  'custom',
+]);
+
+const VALID_QUOTE_BEHAVIORS = new Set<RideQuoteBehavior>([
+  'explain_rule',
+  'show_estimate',
+  'escalate_to_quote',
+]);
+
+const OPENROUTER_TIER_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    label: { type: 'string' },
+    minKm: { type: 'number' },
+    maxKm: { type: ['number', 'null'] },
+    policyType: { type: 'string', enum: Array.from(VALID_DELIVERY_POLICIES) },
+    deliveryMethod: { type: 'string' },
+    fixedFeeBrl: { type: ['number', 'null'] },
+    perKmBrl: { type: ['number', 'null'] },
+    baseFeeBrl: { type: ['number', 'null'] },
+    sellerSharePercent: { type: ['number', 'null'] },
+    sellerSubsidyCapBrl: { type: ['number', 'null'] },
+    quoteBehavior: { type: 'string', enum: Array.from(VALID_QUOTE_BEHAVIORS) },
+    action: { type: 'string', enum: ['reply', 'escalate'] },
+    customInstruction: { type: 'string' },
+  },
+  required: ['minKm', 'policyType'],
+};
+
+const GEMINI_TIER_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    label: { type: 'STRING' },
+    minKm: { type: 'NUMBER' },
+    maxKm: { type: 'NUMBER', nullable: true },
+    policyType: { type: 'STRING', enum: Array.from(VALID_DELIVERY_POLICIES) },
+    deliveryMethod: { type: 'STRING' },
+    fixedFeeBrl: { type: 'NUMBER', nullable: true },
+    perKmBrl: { type: 'NUMBER', nullable: true },
+    baseFeeBrl: { type: 'NUMBER', nullable: true },
+    sellerSharePercent: { type: 'NUMBER', nullable: true },
+    sellerSubsidyCapBrl: { type: 'NUMBER', nullable: true },
+    quoteBehavior: { type: 'STRING', enum: Array.from(VALID_QUOTE_BEHAVIORS) },
+    action: { type: 'STRING', enum: ['reply', 'escalate'] },
+    customInstruction: { type: 'STRING' },
+  },
+  required: ['minKm', 'policyType'],
+};
 
 export const COACH_OPENROUTER_SCHEMA = {
   name: 'marketplace_coach_response',
@@ -111,6 +245,50 @@ export const COACH_OPENROUTER_SCHEMA = {
             exampleSituation: { type: 'string' },
             exampleBuyer: { type: 'string' },
             exampleSeller: { type: 'string' },
+            originSpec: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                publicLabel: { type: 'string' },
+                queryText: { type: 'string' },
+                cep: { type: 'string' },
+                city: { type: 'string' },
+                state: { type: 'string' },
+              },
+            },
+            rideEstimateSpec: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                enabled: { type: 'boolean' },
+                baseFareBrl: { type: 'number' },
+                perKmBrl: { type: 'number' },
+                minFareBrl: { type: 'number' },
+                serviceLabel: { type: 'string' },
+              },
+            },
+            tierSpec: OPENROUTER_TIER_SCHEMA,
+            tiersSpec: { type: 'array', items: OPENROUTER_TIER_SCHEMA },
+            placeRuleSpec: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                kind: { type: 'string', enum: ['blocked', 'custom_policy'] },
+                placeName: { type: 'string' },
+                aliases: { type: 'array', items: { type: 'string' } },
+                city: { type: 'string' },
+                state: { type: 'string' },
+                policyType: { type: 'string', enum: Array.from(VALID_DELIVERY_POLICIES) },
+                deliveryMethod: { type: 'string' },
+                fixedFeeBrl: { type: ['number', 'null'] },
+                sellerSharePercent: { type: ['number', 'null'] },
+                sellerSubsidyCapBrl: { type: ['number', 'null'] },
+                quoteBehavior: { type: 'string', enum: Array.from(VALID_QUOTE_BEHAVIORS) },
+                action: { type: 'string', enum: ['reply', 'escalate'] },
+                notes: { type: 'string' },
+              },
+              required: ['kind', 'placeName'],
+            },
           },
           required: ['op', 'targetField', 'mode'],
         },
@@ -142,6 +320,47 @@ export const COACH_GEMINI_SCHEMA = {
           exampleSituation: { type: 'STRING' },
           exampleBuyer: { type: 'STRING' },
           exampleSeller: { type: 'STRING' },
+          originSpec: {
+            type: 'OBJECT',
+            properties: {
+              publicLabel: { type: 'STRING' },
+              queryText: { type: 'STRING' },
+              cep: { type: 'STRING' },
+              city: { type: 'STRING' },
+              state: { type: 'STRING' },
+            },
+          },
+          rideEstimateSpec: {
+            type: 'OBJECT',
+            properties: {
+              enabled: { type: 'BOOLEAN' },
+              baseFareBrl: { type: 'NUMBER' },
+              perKmBrl: { type: 'NUMBER' },
+              minFareBrl: { type: 'NUMBER' },
+              serviceLabel: { type: 'STRING' },
+            },
+          },
+          tierSpec: GEMINI_TIER_SCHEMA,
+          tiersSpec: { type: 'ARRAY', items: GEMINI_TIER_SCHEMA },
+          placeRuleSpec: {
+            type: 'OBJECT',
+            properties: {
+              kind: { type: 'STRING', enum: ['blocked', 'custom_policy'] },
+              placeName: { type: 'STRING' },
+              aliases: { type: 'ARRAY', items: { type: 'STRING' } },
+              city: { type: 'STRING' },
+              state: { type: 'STRING' },
+              policyType: { type: 'STRING', enum: Array.from(VALID_DELIVERY_POLICIES) },
+              deliveryMethod: { type: 'STRING' },
+              fixedFeeBrl: { type: 'NUMBER', nullable: true },
+              sellerSharePercent: { type: 'NUMBER', nullable: true },
+              sellerSubsidyCapBrl: { type: 'NUMBER', nullable: true },
+              quoteBehavior: { type: 'STRING', enum: Array.from(VALID_QUOTE_BEHAVIORS) },
+              action: { type: 'STRING', enum: ['reply', 'escalate'] },
+              notes: { type: 'STRING' },
+            },
+            required: ['kind', 'placeName'],
+          },
         },
         required: ['op', 'targetField', 'mode'],
       },
@@ -258,7 +477,7 @@ export function buildCoachPrompt(state: ExtensionStorageState, userMessage: stri
 
   const systemPrompt = [
     'Você é o Assistente de Autoajuste da extensão "Marketplace AutoReply AI" conversando com o vendedor dono da loja.',
-    'Ajude a ajustar Estilo & Voz, Perfil do Vendedor, Regras de Automação e Produtos/FAQs, ou responder dúvidas sobre a configuração atual.',
+    'Ajude a ajustar Estilo & Voz, Perfil do Vendedor, Entrega & GPS (raios, valores, divisão de corrida e bairros), Regras de Automação e Produtos/FAQs, ou responder dúvidas sobre a configuração atual.',
     '',
     'REGRAS DE COMUNICAÇÃO E EXECUÇÃO:',
     '1. Responda sempre em PT-BR de forma clara, direta e amigável.',
@@ -284,10 +503,26 @@ export function buildCoachPrompt(state: ExtensionStorageState, userMessage: stri
     '- `product_set_field`: productRef (id ou parte do título), targetField="title"|"status" ("available"|"reserved"|"sold")|"listedPrice"|"minPrice"|"minPricePolicy" ("never_reveal_auto"|"counter_offer"|"only_if_asked")|"description"|"pickupOverride"|"deliveryOverride"|"matchKeywords" (stringList), mode="replace"|"append"|"add"|"remove"|"clear"',
     '- `product_upsert_faq`: productRef, targetField="faqs", mode="add"|"replace", faqQuestion, faqAnswer',
     '- `product_remove_faq`: productRef, targetField="faqs", mode="remove", faqQuestion (ou stringValue)',
+    '- `delivery_set_setting`: targetField="enabled"|"askLocationWhenMissing"|"allowMentionDistanceInReply" (booleanValue)|"distanceMode" ("driving_with_fallback"|"straight_line_adjusted")|"onUnresolvedLocation" ("ask_cep_or_neighborhood"|"escalate")|"extraNotes" (stringValue), mode="replace"|"append"|"clear"',
+    '- `delivery_set_origin`: targetField="origin", mode="replace", originSpec={publicLabel, queryText, cep, city, state} (ex: nunca salve número de casa/apto; use bairro, cidade e UF ou CEP)',
+    '- `delivery_set_ride_estimate`: targetField="rideEstimate", mode="replace", rideEstimateSpec={enabled, baseFareBrl, perKmBrl, minFareBrl, serviceLabel}',
+    '- `delivery_upsert_tier`: targetField="tiers", mode="add"|"replace", tierSpec={label, minKm, maxKm (null = acima disso), policyType ("free"|"fixed_fee"|"per_km"|"split_ride"|"seller_subsidy_cap"|"buyer_pays_delivery"|"pickup_only"|"no_delivery"|"custom"), deliveryMethod, fixedFeeBrl, perKmBrl, baseFeeBrl, sellerSharePercent (0..100), sellerSubsidyCapBrl, quoteBehavior ("explain_rule"|"show_estimate"|"escalate_to_quote"), action ("reply"|"escalate"), customInstruction}',
+    '- `delivery_replace_tiers`: targetField="tiers", mode="replace", tiersSpec=[...faixas completas ordenadas]',
+    '- `delivery_remove_tier`: targetField="tiers", mode="remove"|"clear", stringValue (rótulo ou índice 1-based)',
+    '- `delivery_upsert_place_rule`: targetField="placeRules", mode="add"|"replace", placeRuleSpec={kind ("blocked"|"custom_policy"), placeName, aliases, city, state, policyType, deliveryMethod, fixedFeeBrl, sellerSharePercent, sellerSubsidyCapBrl, quoteBehavior, action, notes}',
+    '- `delivery_remove_place_rule`: targetField="placeRules", mode="remove"|"clear", stringValue (nome do lugar)',
+    'MAPEAMENTO DE ENTREGA & GPS:',
+    '- "racho/pago 50% do Uber Flash até 10 km" -> policyType="split_ride", sellerSharePercent=50, minKm=0, maxKm=10, deliveryMethod="Uber Flash".',
+    '- "cubro até R$ 15 da corrida" -> policyType="seller_subsidy_cap", sellerSubsidyCapBrl=15.',
+    '- "não entrego em Osasco/Guarulhos/bairro X" -> `delivery_upsert_place_rule` com kind="blocked", policyType="no_delivery".',
+    '- "se pedirem o valor do Uber, manda pra revisão pra eu cotar" -> quoteBehavior="escalate_to_quote".',
+    '- "estima o Uber em R$ 8 + R$ 2,50 por km e passa aproximado" -> `delivery_set_ride_estimate` (enabled=true) + quoteBehavior="show_estimate".',
+    '- Se o usuário configurar faixas ou ponto base pela primeira vez, garanta `delivery_set_setting` (enabled=true) ou deixe `delivery_set_origin`/`delivery_replace_tiers` ativarem automaticamente.',
     '',
     '=== ESTADO ATUAL DA EXTENSÃO ===',
     `Provedor: ${state.provider.activeProvider} (${state.provider.activeProvider === 'openrouter' ? state.provider.openrouter.selectedModel : state.provider.gemini.selectedModel})`,
     `sellerProfile: ${JSON.stringify(state.sellerProfile)}`,
+    `deliveryGps: ${JSON.stringify({ enabled: state.deliveryGps.enabled, origin: { publicLabel: state.deliveryGps.origin.publicLabel, city: state.deliveryGps.origin.city, state: state.deliveryGps.origin.state, cep: state.deliveryGps.origin.cep, hasCoords: Boolean(state.deliveryGps.origin.coords) }, distanceMode: state.deliveryGps.distanceMode, askLocationWhenMissing: state.deliveryGps.askLocationWhenMissing, onUnresolvedLocation: state.deliveryGps.onUnresolvedLocation, allowMentionDistanceInReply: state.deliveryGps.allowMentionDistanceInReply, rideEstimate: state.deliveryGps.rideEstimate, tiers: state.deliveryGps.tiers, placeRules: state.deliveryGps.placeRules, extraNotes: state.deliveryGps.extraNotes })}`,
     `styleLearning (ativo=${sl.applyToReplies}, split=${sl.splitMessagesMode}, autoCapture=${sl.autoCaptureEnabled}, autoStudy=${sl.autoStudyEnabled}, perfilSignificativo=${hasStyle}): ${styleJson}`,
     `rules: ${JSON.stringify(state.rules)}`,
     '',
@@ -303,6 +538,112 @@ export function buildCoachPrompt(state: ExtensionStorageState, userMessage: stri
     systemPrompt,
     userPrompt: userMessage.trim(),
     history: buildCoachHistory(state.coachChat.messages),
+  };
+}
+
+function normalizeTierSpec(raw: unknown): CoachDeliveryTierSpec | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const t = raw as Record<string, unknown>;
+  const policyType = typeof t.policyType === 'string' ? (t.policyType.trim() as DeliveryPolicyType) : null;
+  if (!policyType || !VALID_DELIVERY_POLICIES.has(policyType)) return undefined;
+  const minKm = typeof t.minKm === 'number' && Number.isFinite(t.minKm) ? Math.max(0, t.minKm) : 0;
+  const maxKm =
+    t.maxKm === null || t.maxKm === undefined
+      ? null
+      : typeof t.maxKm === 'number' && Number.isFinite(t.maxKm)
+        ? Math.max(minKm + 0.1, t.maxKm)
+        : null;
+  const quoteBehavior =
+    typeof t.quoteBehavior === 'string' && VALID_QUOTE_BEHAVIORS.has(t.quoteBehavior as RideQuoteBehavior)
+      ? (t.quoteBehavior as RideQuoteBehavior)
+      : 'explain_rule';
+  return {
+    label: typeof t.label === 'string' ? t.label.trim().slice(0, 80) : undefined,
+    minKm: Number(minKm.toFixed(2)),
+    maxKm: maxKm === null ? null : Number(maxKm.toFixed(2)),
+    policyType,
+    deliveryMethod: typeof t.deliveryMethod === 'string' ? t.deliveryMethod.trim().slice(0, 80) : undefined,
+    fixedFeeBrl: typeof t.fixedFeeBrl === 'number' && Number.isFinite(t.fixedFeeBrl) ? t.fixedFeeBrl : null,
+    perKmBrl: typeof t.perKmBrl === 'number' && Number.isFinite(t.perKmBrl) ? t.perKmBrl : null,
+    baseFeeBrl: typeof t.baseFeeBrl === 'number' && Number.isFinite(t.baseFeeBrl) ? t.baseFeeBrl : null,
+    sellerSharePercent:
+      typeof t.sellerSharePercent === 'number' && Number.isFinite(t.sellerSharePercent)
+        ? Math.max(0, Math.min(100, Math.round(t.sellerSharePercent)))
+        : null,
+    sellerSubsidyCapBrl:
+      typeof t.sellerSubsidyCapBrl === 'number' && Number.isFinite(t.sellerSubsidyCapBrl)
+        ? Math.max(0, t.sellerSubsidyCapBrl)
+        : null,
+    quoteBehavior,
+    action: t.action === 'escalate' ? 'escalate' : 'reply',
+    customInstruction:
+      typeof t.customInstruction === 'string' ? t.customInstruction.trim().slice(0, 260) : undefined,
+  };
+}
+
+function normalizePlaceRuleSpec(raw: unknown): CoachDeliveryPlaceRuleSpec | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const placeName = typeof r.placeName === 'string' ? r.placeName.trim().slice(0, 100) : '';
+  if (!placeName) return undefined;
+  const kind = r.kind === 'blocked' ? 'blocked' : 'custom_policy';
+  const rawPolicy = typeof r.policyType === 'string' ? (r.policyType.trim() as DeliveryPolicyType) : undefined;
+  const policyType = rawPolicy && VALID_DELIVERY_POLICIES.has(rawPolicy)
+    ? rawPolicy
+    : kind === 'blocked'
+      ? 'no_delivery'
+      : 'custom';
+  const aliases = Array.isArray(r.aliases)
+    ? r.aliases.filter((a): a is string => typeof a === 'string').map((a) => a.trim()).filter(Boolean).slice(0, 12)
+    : [];
+  const quoteBehavior =
+    typeof r.quoteBehavior === 'string' && VALID_QUOTE_BEHAVIORS.has(r.quoteBehavior as RideQuoteBehavior)
+      ? (r.quoteBehavior as RideQuoteBehavior)
+      : 'explain_rule';
+  return {
+    kind,
+    placeName,
+    aliases,
+    city: typeof r.city === 'string' ? r.city.trim().slice(0, 80) : undefined,
+    state: typeof r.state === 'string' ? r.state.trim().toUpperCase().slice(0, 2) : undefined,
+    policyType,
+    deliveryMethod: typeof r.deliveryMethod === 'string' ? r.deliveryMethod.trim().slice(0, 80) : undefined,
+    fixedFeeBrl: typeof r.fixedFeeBrl === 'number' && Number.isFinite(r.fixedFeeBrl) ? r.fixedFeeBrl : null,
+    sellerSharePercent:
+      typeof r.sellerSharePercent === 'number' && Number.isFinite(r.sellerSharePercent)
+        ? Math.max(0, Math.min(100, Math.round(r.sellerSharePercent)))
+        : null,
+    sellerSubsidyCapBrl:
+      typeof r.sellerSubsidyCapBrl === 'number' && Number.isFinite(r.sellerSubsidyCapBrl)
+        ? Math.max(0, r.sellerSubsidyCapBrl)
+        : null,
+    quoteBehavior,
+    action: r.action === 'escalate' ? 'escalate' : 'reply',
+    notes: typeof r.notes === 'string' ? r.notes.trim().slice(0, 260) : undefined,
+  };
+}
+
+function normalizeOriginSpec(raw: unknown): CoachDeliveryOriginSpec | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const o = raw as Record<string, unknown>;
+  return {
+    publicLabel: typeof o.publicLabel === 'string' ? o.publicLabel.trim().slice(0, 120) : undefined,
+    queryText: typeof o.queryText === 'string' ? o.queryText.trim().slice(0, 160) : undefined,
+    cep: typeof o.cep === 'string' ? o.cep.trim().slice(0, 16) : undefined,
+    city: typeof o.city === 'string' ? o.city.trim().slice(0, 80) : undefined,
+    state: typeof o.state === 'string' ? o.state.trim().toUpperCase().slice(0, 2) : undefined,
+  };
+}
+
+function normalizeRideEstimateSpec(raw: unknown): CoachRideEstimateSpec | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  return {
+    enabled: typeof r.enabled === 'boolean' ? r.enabled : undefined,
+    baseFareBrl: typeof r.baseFareBrl === 'number' && Number.isFinite(r.baseFareBrl) ? Math.max(0, r.baseFareBrl) : undefined,
+    perKmBrl: typeof r.perKmBrl === 'number' && Number.isFinite(r.perKmBrl) ? Math.max(0, r.perKmBrl) : undefined,
+    minFareBrl: typeof r.minFareBrl === 'number' && Number.isFinite(r.minFareBrl) ? Math.max(0, r.minFareBrl) : undefined,
+    serviceLabel: typeof r.serviceLabel === 'string' ? r.serviceLabel.trim().slice(0, 60) : undefined,
   };
 }
 
@@ -324,6 +665,10 @@ function normalizeOperation(raw: unknown): CoachOperation | null {
         .filter(Boolean)
     : [];
 
+  const tiersSpec = Array.isArray(o.tiersSpec)
+    ? o.tiersSpec.map(normalizeTierSpec).filter((t): t is CoachDeliveryTierSpec => Boolean(t))
+    : undefined;
+
   return {
     op,
     targetField: typeof o.targetField === 'string' ? o.targetField.trim() : '',
@@ -339,6 +684,11 @@ function normalizeOperation(raw: unknown): CoachOperation | null {
     exampleSituation: typeof o.exampleSituation === 'string' ? o.exampleSituation.trim() : '',
     exampleBuyer: typeof o.exampleBuyer === 'string' ? o.exampleBuyer.trim() : '',
     exampleSeller: typeof o.exampleSeller === 'string' ? o.exampleSeller.trim() : '',
+    originSpec: normalizeOriginSpec(o.originSpec),
+    rideEstimateSpec: normalizeRideEstimateSpec(o.rideEstimateSpec),
+    tierSpec: normalizeTierSpec(o.tierSpec),
+    tiersSpec: tiersSpec && tiersSpec.length > 0 ? tiersSpec : undefined,
+    placeRuleSpec: normalizePlaceRuleSpec(o.placeRuleSpec),
   };
 }
 
@@ -486,6 +836,7 @@ interface OpContext {
   ensureStyleProfile: () => SellerStyleProfile;
   captureRulesUndo: () => void;
   captureProductUndo: (product: ProductItem) => void;
+  captureDeliveryUndo: () => void;
 }
 
 const RULES_BOOL_FIELDS = new Set<keyof AutomationRules>([
@@ -1182,6 +1533,331 @@ function applyProductOperation(ctx: OpContext, op: CoachOperation): void {
   }
 }
 
+function buildTierFromSpec(spec: CoachDeliveryTierSpec, existingId?: string): DeliveryZoneTier {
+  const defaultLabel = describePolicyShort({
+    label: spec.label ?? '',
+    policyType: spec.policyType,
+    deliveryMethod: spec.deliveryMethod,
+    fixedFeeBrl: spec.fixedFeeBrl ?? undefined,
+    perKmBrl: spec.perKmBrl ?? undefined,
+    baseFeeBrl: spec.baseFeeBrl ?? undefined,
+    sellerSharePercent: spec.sellerSharePercent ?? undefined,
+    sellerSubsidyCapBrl: spec.sellerSubsidyCapBrl ?? undefined,
+    quoteBehavior: spec.quoteBehavior ?? 'explain_rule',
+    action: spec.action ?? 'reply',
+    notes: spec.customInstruction,
+  });
+  return {
+    id: existingId ?? crypto.randomUUID(),
+    label: (spec.label?.trim() || defaultLabel).slice(0, 80),
+    minKm: spec.minKm,
+    maxKm: spec.maxKm ?? null,
+    policyType: spec.policyType,
+    deliveryMethod: spec.deliveryMethod,
+    fixedFeeBrl: spec.fixedFeeBrl ?? undefined,
+    perKmBrl: spec.perKmBrl ?? undefined,
+    baseFeeBrl: spec.baseFeeBrl ?? undefined,
+    sellerSharePercent: spec.sellerSharePercent ?? undefined,
+    sellerSubsidyCapBrl: spec.sellerSubsidyCapBrl ?? undefined,
+    quoteBehavior: spec.quoteBehavior ?? 'explain_rule',
+    action: spec.action ?? 'reply',
+    customInstruction: spec.customInstruction,
+  };
+}
+
+function applyDeliveryOperation(ctx: OpContext, op: CoachOperation): void {
+  const { draft, appliedChanges, skippedNotes, captureDeliveryUndo } = ctx;
+  const gps = draft.deliveryGps;
+
+  switch (op.op) {
+    case 'delivery_set_setting': {
+      const f = op.targetField;
+      if (
+        f === 'enabled' ||
+        f === 'askLocationWhenMissing' ||
+        f === 'allowMentionDistanceInReply'
+      ) {
+        const b = parseBooleanValue(op);
+        if (b !== null && gps[f] !== b) {
+          captureDeliveryUndo();
+          gps[f] = b;
+          const labels = {
+            enabled: 'Sistema de Entrega & GPS',
+            askLocationWhenMissing: 'Perguntar bairro/CEP quando faltar',
+            allowMentionDistanceInReply: 'Mencionar distância aproximada',
+          };
+          appliedChanges.push({
+            id: crypto.randomUUID(),
+            domain: 'delivery',
+            label: labels[f],
+            summary: b ? 'Ativado' : 'Desativado',
+          });
+        }
+      } else if (f === 'distanceMode') {
+        const v = op.stringValue as DistanceCalculationMode;
+        if ((v === 'driving_with_fallback' || v === 'straight_line_adjusted') && gps.distanceMode !== v) {
+          captureDeliveryUndo();
+          gps.distanceMode = v;
+          appliedChanges.push({
+            id: crypto.randomUUID(),
+            domain: 'delivery',
+            label: 'Cálculo de distância',
+            summary: v === 'driving_with_fallback' ? 'Rota real (OSRM + fallback)' : 'Linha reta ajustada',
+          });
+        }
+      } else if (f === 'onUnresolvedLocation') {
+        const v = op.stringValue;
+        if ((v === 'ask_cep_or_neighborhood' || v === 'escalate') && gps.onUnresolvedLocation !== v) {
+          captureDeliveryUndo();
+          gps.onUnresolvedLocation = v;
+          appliedChanges.push({
+            id: crypto.randomUUID(),
+            domain: 'delivery',
+            label: 'Local não localizado',
+            summary: v === 'escalate' ? 'Encaminhar para revisão' : 'Pedir CEP ou bairro',
+          });
+        }
+      } else if (f === 'extraNotes') {
+        const prev = gps.extraNotes;
+        const val = (op.stringValue ?? '').trim();
+        let next = prev;
+        if (op.mode === 'clear') next = '';
+        else if (op.mode === 'append' && val) next = prev.trim() ? `${prev.trim()}\n${val}` : val;
+        else next = val;
+        next = next.slice(0, 800);
+        if (next !== prev) {
+          captureDeliveryUndo();
+          gps.extraNotes = next;
+          appliedChanges.push({
+            id: crypto.randomUUID(),
+            domain: 'delivery',
+            label: 'Notas extras de entrega',
+            summary: next ? clipText(next, 110) : 'Notas limpas',
+          });
+        }
+      } else {
+        skippedNotes.push(`Configuração de Entrega & GPS desconhecida: "${op.targetField}"`);
+      }
+      break;
+    }
+
+    case 'delivery_set_origin': {
+      const spec = op.originSpec;
+      if (!spec) {
+        skippedNotes.push('Dados do ponto base ausentes.');
+        break;
+      }
+      captureDeliveryUndo();
+      const prevLabel = gps.origin.publicLabel;
+      if (spec.publicLabel !== undefined) gps.origin.publicLabel = spec.publicLabel;
+      if (spec.queryText !== undefined) gps.origin.queryText = spec.queryText;
+      if (spec.cep !== undefined) gps.origin.cep = spec.cep || undefined;
+      if (spec.city !== undefined) gps.origin.city = spec.city;
+      if (spec.state !== undefined) gps.origin.state = spec.state;
+      if (!gps.origin.publicLabel) {
+        gps.origin.publicLabel = [gps.origin.city, gps.origin.state].filter(Boolean).join(' - ') || gps.origin.queryText;
+      }
+      if (!gps.origin.queryText) {
+        gps.origin.queryText = gps.origin.cep || gps.origin.publicLabel;
+      }
+      if (!gps.enabled) {
+        gps.enabled = true;
+      }
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'delivery',
+        label: 'Ponto base do GPS',
+        summary: gps.origin.publicLabel || gps.origin.queryText,
+        beforePreview: prevLabel || undefined,
+        afterPreview: gps.origin.publicLabel || undefined,
+      });
+      break;
+    }
+
+    case 'delivery_set_ride_estimate': {
+      const spec = op.rideEstimateSpec;
+      if (!spec) {
+        skippedNotes.push('Dados da estimativa de corrida ausentes.');
+        break;
+      }
+      captureDeliveryUndo();
+      if (spec.enabled !== undefined) gps.rideEstimate.enabled = spec.enabled;
+      if (spec.baseFareBrl !== undefined) gps.rideEstimate.baseFareBrl = Number(spec.baseFareBrl.toFixed(2));
+      if (spec.perKmBrl !== undefined) gps.rideEstimate.perKmBrl = Number(spec.perKmBrl.toFixed(2));
+      if (spec.minFareBrl !== undefined) gps.rideEstimate.minFareBrl = Number(spec.minFareBrl.toFixed(2));
+      if (spec.serviceLabel !== undefined && spec.serviceLabel.trim()) {
+        gps.rideEstimate.serviceLabel = spec.serviceLabel.trim();
+      }
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'delivery',
+        label: 'Estimativa de corrida',
+        summary: `${gps.rideEstimate.enabled ? 'Ativa' : 'Desativada'} · R$ ${gps.rideEstimate.baseFareBrl} + R$ ${gps.rideEstimate.perKmBrl}/km (${gps.rideEstimate.serviceLabel})`,
+      });
+      break;
+    }
+
+    case 'delivery_replace_tiers': {
+      if (!op.tiersSpec || op.tiersSpec.length === 0) {
+        skippedNotes.push('Lista de faixas de entrega vazia.');
+        break;
+      }
+      captureDeliveryUndo();
+      const nextTiers = normalizeDeliveryTiers(
+        op.tiersSpec.slice(0, 20).map((spec) => buildTierFromSpec(spec))
+      );
+      gps.tiers = nextTiers;
+      gps.enabled = true;
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'delivery',
+        label: 'Faixas de raio de entrega',
+        summary: `${nextTiers.length} faixa(s): ${nextTiers
+          .map((t) => `${t.minKm}-${t.maxKm === null ? '∞' : t.maxKm}km (${t.label})`)
+          .join(' · ')}`,
+      });
+      break;
+    }
+
+    case 'delivery_upsert_tier': {
+      if (!op.tierSpec) {
+        skippedNotes.push('Dados da faixa de entrega ausentes.');
+        break;
+      }
+      captureDeliveryUndo();
+      const spec = op.tierSpec;
+      const existingIdx = gps.tiers.findIndex(
+        (t) =>
+          (spec.label && t.label.toLowerCase() === spec.label.toLowerCase()) ||
+          (t.minKm === spec.minKm && t.maxKm === (spec.maxKm ?? null))
+      );
+      const nextTier = buildTierFromSpec(
+        spec,
+        existingIdx >= 0 ? gps.tiers[existingIdx].id : undefined
+      );
+      if (existingIdx >= 0) {
+        gps.tiers[existingIdx] = nextTier;
+      } else {
+        gps.tiers.push(nextTier);
+      }
+      gps.tiers = normalizeDeliveryTiers(gps.tiers).slice(0, 20);
+      gps.enabled = true;
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'delivery',
+        label: existingIdx >= 0 ? 'Faixa atualizada' : 'Nova faixa de entrega',
+        summary: `${nextTier.minKm} a ${nextTier.maxKm === null ? '∞' : `${nextTier.maxKm} km`} · ${nextTier.label}`,
+      });
+      break;
+    }
+
+    case 'delivery_remove_tier': {
+      if (gps.tiers.length === 0) break;
+      captureDeliveryUndo();
+      const prevLen = gps.tiers.length;
+      if (op.mode === 'clear') {
+        gps.tiers = [];
+      } else {
+        const query = (op.stringValue ?? '').trim().toLowerCase();
+        const idxNum = Number(query);
+        if (Number.isInteger(idxNum) && idxNum >= 1 && idxNum <= gps.tiers.length) {
+          gps.tiers = gps.tiers.filter((_, i) => i !== idxNum - 1);
+        } else if (query) {
+          gps.tiers = gps.tiers.filter((t) => !t.label.toLowerCase().includes(query));
+        }
+      }
+      if (gps.tiers.length !== prevLen) {
+        appliedChanges.push({
+          id: crypto.randomUUID(),
+          domain: 'delivery',
+          label: 'Faixas de entrega',
+          summary: `${prevLen - gps.tiers.length} faixa(s) removida(s)`,
+        });
+      }
+      break;
+    }
+
+    case 'delivery_upsert_place_rule': {
+      const spec = op.placeRuleSpec;
+      if (!spec) {
+        skippedNotes.push('Dados da exceção de local ausentes.');
+        break;
+      }
+      captureDeliveryUndo();
+      const existingIdx = gps.placeRules.findIndex(
+        (r) => r.placeName.toLowerCase() === spec.placeName.toLowerCase()
+      );
+      const nextRule: DeliveryPlaceRule = {
+        id: existingIdx >= 0 ? gps.placeRules[existingIdx].id : crypto.randomUUID(),
+        kind: spec.kind,
+        placeName: spec.placeName,
+        aliases: spec.aliases ?? [],
+        city: spec.city,
+        state: spec.state,
+        policyType: spec.policyType ?? (spec.kind === 'blocked' ? 'no_delivery' : 'custom'),
+        deliveryMethod: spec.deliveryMethod,
+        fixedFeeBrl: spec.fixedFeeBrl ?? undefined,
+        sellerSharePercent: spec.sellerSharePercent ?? undefined,
+        sellerSubsidyCapBrl: spec.sellerSubsidyCapBrl ?? undefined,
+        quoteBehavior: spec.quoteBehavior ?? 'explain_rule',
+        action: spec.action ?? 'reply',
+        notes: spec.notes,
+      };
+      if (existingIdx >= 0) {
+        gps.placeRules[existingIdx] = nextRule;
+      } else {
+        gps.placeRules.push(nextRule);
+      }
+      gps.placeRules = gps.placeRules.slice(0, 60);
+      gps.enabled = true;
+      appliedChanges.push({
+        id: crypto.randomUUID(),
+        domain: 'delivery',
+        label: nextRule.kind === 'blocked' ? 'Local bloqueado' : 'Exceção de local',
+        summary: `${nextRule.placeName} → ${describePolicyShort({
+          label: nextRule.placeName,
+          policyType: nextRule.policyType,
+          deliveryMethod: nextRule.deliveryMethod,
+          fixedFeeBrl: nextRule.fixedFeeBrl,
+          sellerSharePercent: nextRule.sellerSharePercent,
+          sellerSubsidyCapBrl: nextRule.sellerSubsidyCapBrl,
+          quoteBehavior: nextRule.quoteBehavior,
+          action: nextRule.action,
+          notes: nextRule.notes,
+        })}`,
+      });
+      break;
+    }
+
+    case 'delivery_remove_place_rule': {
+      if (gps.placeRules.length === 0) break;
+      captureDeliveryUndo();
+      const prevLen = gps.placeRules.length;
+      if (op.mode === 'clear') {
+        gps.placeRules = [];
+      } else {
+        const query = (op.stringValue ?? op.placeRuleSpec?.placeName ?? '').trim().toLowerCase();
+        if (query) {
+          gps.placeRules = gps.placeRules.filter(
+            (r) =>
+              !r.placeName.toLowerCase().includes(query) &&
+              !r.aliases.some((a) => a.toLowerCase().includes(query))
+          );
+        }
+      }
+      if (gps.placeRules.length !== prevLen) {
+        appliedChanges.push({
+          id: crypto.randomUUID(),
+          domain: 'delivery',
+          label: 'Exceções de local',
+          summary: `${prevLen - gps.placeRules.length} local(is) removido(s)`,
+        });
+      }
+      break;
+    }
+  }
+}
+
 export function applyCoachOperations(
   draft: ExtensionStorageState,
   operations: CoachOperation[]
@@ -1232,6 +1908,11 @@ export function applyCoachOperations(
       });
     }
   };
+  const captureDeliveryUndo = () => {
+    if (!undoSnapshot.deliveryGps) {
+      undoSnapshot.deliveryGps = structuredClone(draft.deliveryGps);
+    }
+  };
 
   const ctx: OpContext = {
     draft,
@@ -1242,6 +1923,7 @@ export function applyCoachOperations(
     ensureStyleProfile,
     captureRulesUndo,
     captureProductUndo,
+    captureDeliveryUndo,
   };
 
   for (const op of operations) {
@@ -1249,6 +1931,7 @@ export function applyCoachOperations(
     else if (op.op === 'profile_set_field') applyProfileOperation(ctx, op);
     else if (op.op === 'rules_set_field') applyRulesOperation(ctx, op);
     else if (op.op.startsWith('product_')) applyProductOperation(ctx, op);
+    else if (op.op.startsWith('delivery_')) applyDeliveryOperation(ctx, op);
   }
 
   if (productUndoMap.size > 0) {
@@ -1259,7 +1942,8 @@ export function applyCoachOperations(
     Boolean(undoSnapshot.sellerProfile) ||
     Boolean(undoSnapshot.styleLearning) ||
     Boolean(undoSnapshot.rules) ||
-    Boolean(undoSnapshot.products?.length);
+    Boolean(undoSnapshot.products?.length) ||
+    Boolean(undoSnapshot.deliveryGps);
 
   return {
     appliedChanges,
@@ -1309,6 +1993,11 @@ export function revertCoachUndoSnapshot(
         reverted = true;
       }
     }
+  }
+
+  if (snapshot.deliveryGps) {
+    draft.deliveryGps = structuredClone(snapshot.deliveryGps);
+    reverted = true;
   }
 
   return reverted;
