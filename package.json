@@ -1,6 +1,6 @@
 {
   "name": "fb-marketplace-autoreply",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "Extensão Chrome MV3 de auto-reply inteligente para Facebook Marketplace com OpenRouter e Google Gemini API.",
