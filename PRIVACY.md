@@ -17,6 +17,7 @@ Para executar sua finalidade principal (auxiliar e automatizar respostas de vend
 Esses dados são enviados exclusivamente para:
 - O provedor de Inteligência Artificial escolhido e autenticado pelo próprio usuário (**OpenRouter** ou **Google Gemini API**) para gerar respostas, organizar fichas de produtos, analisar o estilo de escrita do vendedor ou responder ao **Chat IA Coach** (que recebe um resumo do perfil, regras e catálogo para sugerir ajustes).
 - Um **Webhook do Discord** informado opcionalmente pelo usuário (mediante permissão opcional concedida sob demanda via `optional_host_permissions`), caso ele ative notificações externas para itens que precisem de revisão humana ou em caso de erro crítico.
+- Serviços públicos de geolocalização e rotas (**ViaCEP**, **Photon / OpenStreetMap**, **Nominatim / OpenStreetMap** e **OSRM**) somente quando o usuário ativa voluntariamente o recurso **Entrega & GPS** (mediante permissão opcional concedida sob demanda via `optional_host_permissions`). Apenas o termo geográfico detectado (bairro, cidade, referência ou CEP) — nunca o texto completo da conversa ou o nome do comprador — é consultado, com cache local em `chrome.storage.local`.
 
 ## 3. Autenticação
 Quando o usuário utiliza o login via OAuth (OpenRouter PKCE ou Google Gemini OAuth), a autenticação é realizada diretamente com o provedor oficial por meio de `chrome.identity`. Nenhuma senha do usuário é coletada pela extensão.
